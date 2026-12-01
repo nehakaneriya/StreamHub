@@ -1,0 +1,60 @@
+# ============================================================
+# StreamHub — root .gitignore
+# ============================================================
+
+# ── Environment variables ────────────────────────────────────
+.env
+.env.local
+.env.*
+!.env.example
+
+# ── Docker ───────────────────────────────────────────────────
+docker-compose.override.yml
+
+# ── IDE / editor ─────────────────────────────────────────────
+.vscode/
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# ── Java / Maven ─────────────────────────────────────────────
+target/
+build/
+out/
+!.mvn/wrapper/maven-wrapper.jar
+
+# ── Node / React ─────────────────────────────────────────────
+node_modules/
+dist/
+dist-ssr/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ── Generated media (large files, not for the repo) ──────────
+videos/
+videos_hls/
+BACKEND/videos/
+BACKEND/videos_hls/
+*.mp4
+*.mkv
+*.avi
+*.mov
+*.webm
+*.m3u8
+# HLS segments only inside generated output folders (never ignore src/*.ts)
+videos_hls/**/*.ts
+BACKEND/videos_hls/**/*.ts
+
+# ── Logs ─────────────────────────────────────────────────────
+logs/
+*.log
+
+# ── OS / temporary files ─────────────────────────────────────
+.DS_Store
+Thumbs.db
+*.tmp
+*.temp
+~$*
