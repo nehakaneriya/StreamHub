@@ -6,12 +6,12 @@ import java.util.List;
 
 public interface FeedbackService {
 
-    // User feedback submit kare
+    // Submits feedback from a user.
     FeedbackDto submitFeedback(String message, String userEmail);
 
-    // Admin — saare feedbacks dekhe
+    // Retrieves all feedback for admin.
     List<FeedbackDto> getAllFeedbacks();
 
-    // Admin — ek feedback delete kare
+    // Deletes feedback by ID.
     void deleteFeedback(String feedbackId);
 }

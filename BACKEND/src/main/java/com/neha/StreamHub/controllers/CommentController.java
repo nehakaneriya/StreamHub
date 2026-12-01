@@ -19,8 +19,7 @@ public class CommentController {
 
     private final CommentService commentService;
 
-    // ── USER: Video par comment post karo ──────────────────────────────────
-    // POST /api/v1/videos/{videoId}/comments
+    // Adds a comment or reply to a video.
     @PostMapping("/api/v1/videos/{videoId}/comments")
     public ResponseEntity<?> addComment(
             @PathVariable String videoId,
@@ -36,15 +35,13 @@ public class CommentController {
         return ResponseEntity.status(HttpStatus.CREATED).body(saved);
     }
 
-    // ── PUBLIC: Ek video ke saare comments dekho ────────────────────────────
-    // GET /api/v1/videos/{videoId}/comments
+    // Returns all comments for a video.
     @GetMapping("/api/v1/videos/{videoId}/comments")
     public ResponseEntity<List<CommentDto>> getComments(@PathVariable String videoId) {
         return ResponseEntity.ok(commentService.getCommentsByVideo(videoId));
     }
 
-    // ── USER/ADMIN: Comment delete karo (sirf apna, ya admin kisi ka bhi) ──
-    // DELETE /api/v1/comments/{commentId}
+    // Deletes the comment if the requester owns it or is an admin.
     @DeleteMapping("/api/v1/comments/{commentId}")
     public ResponseEntity<?> deleteComment(
             @PathVariable String commentId,
@@ -70,8 +67,7 @@ public class CommentController {
         return ResponseEntity.ok("Comment deleted successfully");
     }
 
-    // ── ADMIN: Comment hide karo (delete nahi, bas public view se hatao) ──
-    // PATCH /api/v1/admin/comments/{commentId}/hide
+    // ADMIN: Hides a comment from public view without deleting it.
     @PatchMapping("/api/v1/admin/comments/{commentId}/hide")
     public ResponseEntity<?> hideComment(
             @PathVariable String commentId,
@@ -90,8 +86,7 @@ public class CommentController {
         return ResponseEntity.ok(commentService.hideComment(commentId));
     }
 
-    // ── ADMIN: Hidden comment wapas unhide karo ────────────────────────────
-    // PATCH /api/v1/admin/comments/{commentId}/unhide
+    // ADMIN: Restores a hidden comment to public view.
     @PatchMapping("/api/v1/admin/comments/{commentId}/unhide")
     public ResponseEntity<?> unhideComment(
             @PathVariable String commentId,

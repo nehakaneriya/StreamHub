@@ -13,16 +13,16 @@ import java.util.UUID;
 @Repository
 public interface VideoViewRepository extends JpaRepository<VideoView, Long> {
 
-    // Kya is user ne is video ka view last 24 ghante (window) me kiya hai?
+    // Checks whether a user viewed a video within the specified time window.
     boolean existsByVideo_VideoIdAndUser_IdAndViewedAtAfter(String videoId, UUID userId, Instant after);
 
-    // Guest ke liye — IP based 24h check
+    // Checks guest views by IP within the specified time window.
     boolean existsByVideo_VideoIdAndViewerIpAndViewedAtAfter(String videoId, String viewerIp, Instant after);
 
-    // Admin: saare videos ke unique views — [videoId, count] pairs
+    // ADMIN: Returns view counts grouped by video ID.
     @Query("SELECT vv.video.videoId, COUNT(vv) FROM VideoView vv GROUP BY vv.video.videoId")
     List<Object[]> countGroupedByVideoId();
 
-    // Video delete hone par uske saare view records cleanup
+    // Deletes all view records when a video is deleted.
     void deleteByVideo_VideoId(String videoId);
 }

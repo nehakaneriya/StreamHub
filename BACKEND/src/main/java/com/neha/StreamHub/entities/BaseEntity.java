@@ -21,7 +21,6 @@ public abstract class BaseEntity {
     @Column(updatable = false, nullable = false)
     private Instant createdAt;
 
-
     // Automatically update the timestamp whenever the product is updated
     @LastModifiedDate
     @Column(nullable = false)

@@ -12,7 +12,6 @@ import com.neha.StreamHub.services.UserService;
 import lombok.AllArgsConstructor;
 import org.springframework.stereotype.Service;
 
-
 @Service
 @AllArgsConstructor
 public class AuthServiceImpl implements AuthService {
@@ -23,20 +22,19 @@ public class AuthServiceImpl implements AuthService {
     private final UserRepository userRepository;
     private final UserCacheService userCacheService;
 
+    // Registers a pending user and sends an email verification OTP.
     @Override
     public UserDto registerUser(UserDto userDto) {
 
-        // User enable=false se create hota hai (email verify hone tak login nahi kar sakta)
+        // Creates the account in a disabled state until email verification.
         UserDto created = userService.createPendingUser(userDto);
 
-        // OTP generate karo, Redis me store karo, email par bhejo
-        // NOTE: Mail fail hone par exception propagate hota hai (pehle silently
-        // log hota tha) — taaki user ko pata chale email nahi gaya.
+        // Generates and stores the OTP before sending the verification email.
         String otp = otpService.generateAndStore(created.getEmail());
         try {
             mailService.sendOtpEmail(created.getEmail(), created.getName(), otp);
         } catch (Exception e) {
-            // OTP Redis me pada reh jayega — use hata do warna stale OTP rahega
+            // Clears the stored OTP if email delivery fails.
             otpService.clear(created.getEmail());
             throw e;
         }
@@ -44,6 +42,7 @@ public class AuthServiceImpl implements AuthService {
         return created;
     }
 
+    // Cancels an unverified registration after validating the email OTP.
     @Override
     public void cancelRegistration(String email, String otp) {
         if (email == null || email.isBlank()) {
@@ -55,10 +54,7 @@ public class AuthServiceImpl implements AuthService {
 
         String cleanEmail = email.trim();
 
-        // SECURITY: Pehle koi bhi unauthenticated caller kisi bhi email ka
-        // pending account delete kar sakta tha (DoS + enumeration).
-        // Ab OTP verify karna zaroori hai — OTP usi email par bheja gaya tha,
-        // to ownership proof hai.
+        // Verifies email ownership before allowing account deletion.
         if (!otpService.verify(cleanEmail, otp)) {
             throw new BadRequestException("Invalid or expired OTP. Please try again.");
         }

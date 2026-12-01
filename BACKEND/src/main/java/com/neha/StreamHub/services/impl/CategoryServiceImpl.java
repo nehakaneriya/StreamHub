@@ -23,13 +23,14 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class CategoryServiceImpl implements CategoryService {
 
-    // "Other" special category hai — delete nahi ho sakti, aur videos yahin move hoti hain
+    // Reserved category for videos without a valid category.
     public static final String DEFAULT_CATEGORY_SLUG = "other";
 
     private final CategoryRepository categoryRepository;
     private final VideoRepository videoRepository;
     private final VideoCacheService videoCacheService;
 
+    // Retrieves all categories sorted by name.
     @Override
     public List<CategoryDto> getAllCategories() {
         return categoryRepository.findAllByOrderByNameAsc()
@@ -38,6 +39,7 @@ public class CategoryServiceImpl implements CategoryService {
                 .toList();
     }
 
+    // ADMIN: Creates a new category after validating its name and uniqueness.
     @Override
     @Transactional
     public CategoryDto createCategory(String name, String description) {
@@ -48,7 +50,7 @@ public class CategoryServiceImpl implements CategoryService {
 
         String slug = toSlug(name);
 
-        // 'other' reserved hai — admin wo category na bana paye
+        // Prevents creation of the reserved category.
         if (DEFAULT_CATEGORY_SLUG.equalsIgnoreCase(slug)) {
             throw new BadRequestException("'Other' is a reserved category");
         }
@@ -65,12 +67,13 @@ public class CategoryServiceImpl implements CategoryService {
 
         Category saved = categoryRepository.save(category);
 
-        // Nayi category aayi — feed cache ko refresh karo (filter chips pe asar)
+        // Invalidates the cached video feed after category creation.
         videoCacheService.evictScrollCacheAfterCommit();
 
         return mapToDto(saved);
     }
 
+    // ADMIN: Updates category details and migrates videos when its slug changes.
     @Override
     @Transactional
     public CategoryDto updateCategory(String id, String name, String description) {
@@ -84,9 +87,8 @@ public class CategoryServiceImpl implements CategoryService {
         String oldSlug = category.getSlug();
         String newSlug = toSlug(name);
 
-        // If name changed
+        // Validates reserved names and duplicate slugs when the name changes.
         if (!category.getName().trim().equalsIgnoreCase(name.trim())) {
-            // 'other' reserved category hai — iska naam modify nahi ho sakta
             if (DEFAULT_CATEGORY_SLUG.equalsIgnoreCase(oldSlug)) {
                 throw new BadRequestException("The 'Other' category name cannot be modified");
             }
@@ -101,7 +103,7 @@ public class CategoryServiceImpl implements CategoryService {
             category.setName(name.trim());
             category.setSlug(newSlug);
 
-            // Existing videos ki category ko naye slug par migrate karo
+            // Updates existing videos with the new category slug.
             if (!oldSlug.equalsIgnoreCase(newSlug)) {
                 videoRepository.moveCategory(oldSlug, newSlug);
             }
@@ -111,12 +113,12 @@ public class CategoryServiceImpl implements CategoryService {
 
         Category updated = categoryRepository.save(category);
 
-        // Feed cache clear karo taaki updated category filter chips pe reflect ho
+        // Invalidates the cached video feed after category updates.
         videoCacheService.evictScrollCacheAfterCommit();
-
         return mapToDto(updated);
     }
 
+    // ADMIN: Deletes a category and moves its videos to the default category.
     @Override
     @Transactional
     public Map<String, Object> deleteCategory(String id) {
@@ -128,12 +130,12 @@ public class CategoryServiceImpl implements CategoryService {
             throw new BadRequestException("The 'Other' category cannot be deleted");
         }
 
-        // Option B: is category ke saare videos 'other' me move karo
+        // Moves all videos from the deleted category to the default category.
         int moved = videoRepository.moveCategory(category.getSlug(), DEFAULT_CATEGORY_SLUG);
 
         categoryRepository.delete(category);
 
-        // Videos ki category badli — cached feed purani ho gayi
+        // Invalidates the cached video feed after category deletion.
         videoCacheService.evictScrollCacheAfterCommit();
 
         Map<String, Object> response = new HashMap<>();
@@ -142,7 +144,7 @@ public class CategoryServiceImpl implements CategoryService {
         return response;
     }
 
-    // "Web Development!" -> "web-development"
+    // Converts a category name into a URL-friendly slug.
     private String toSlug(String name) {
         String slug = name.toLowerCase(Locale.ROOT)
                 .trim()
@@ -151,6 +153,7 @@ public class CategoryServiceImpl implements CategoryService {
         return slug.isEmpty() ? "category" : slug;
     }
 
+    // Converts a category entity into a response DTO.
     private CategoryDto mapToDto(Category category) {
         return CategoryDto.builder()
                 .id(category.getId())

@@ -17,8 +17,7 @@ public class FeedbackController {
 
     private final FeedbackService feedbackService;
 
-    // ── USER: Feedback submit karo ────────────────────────────────────────────
-    // POST /api/v1/feedback
+    // Submits feedback from the authenticated user.
     @PostMapping("/api/v1/feedback")
     public ResponseEntity<FeedbackDto> submitFeedback(
             @RequestBody Map<String, String> body,
@@ -35,15 +34,13 @@ public class FeedbackController {
         return ResponseEntity.status(HttpStatus.CREATED).body(saved);
     }
 
-    // ── ADMIN: Saare feedbacks dekho ─────────────────────────────────────────
-    // GET /api/v1/admin/feedbacks
+    // ADMIN: Retrieves all submitted feedback.
     @GetMapping("/api/v1/admin/feedbacks")
     public ResponseEntity<List<FeedbackDto>> getAllFeedbacks() {
         return ResponseEntity.ok(feedbackService.getAllFeedbacks());
     }
 
-    // ── ADMIN: Ek feedback delete karo ───────────────────────────────────────
-    // DELETE /api/v1/admin/feedbacks/{id}
+    // ADMIN: Deletes feedback by ID.
     @DeleteMapping("/api/v1/admin/feedbacks/{id}")
     public ResponseEntity<Map<String, String>> deleteFeedback(@PathVariable String id) {
         feedbackService.deleteFeedback(id);

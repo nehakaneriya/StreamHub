@@ -10,7 +10,6 @@ import com.neha.StreamHub.repositories.UserRepository;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -30,7 +29,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class OAuth2SuccessHandler implements AuthenticationSuccessHandler {
 
-    private final Logger logger= LoggerFactory.getLogger(this.getClass());
+    private final Logger logger = LoggerFactory.getLogger(this.getClass());
     private final UserRepository userRepository;
     private final JwtService jwtService;
     private final CookieService cookieService;
@@ -40,58 +39,59 @@ public class OAuth2SuccessHandler implements AuthenticationSuccessHandler {
     @Value("${app.auth.frontend.success-redirect}")
     private String frontEndSuccessUrl;
 
+    // Handles successful OAuth2 login and creates authentication tokens.
     @Override
     @Transactional
-    public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response, Authentication authentication) throws IOException, ServletException {
+    public void onAuthenticationSuccess(HttpServletRequest request, HttpServletResponse response,
+                                        Authentication authentication) throws IOException, ServletException {
 
-        OAuth2User oAuth2User=(OAuth2User)authentication.getPrincipal();
+        OAuth2User oAuth2User = (OAuth2User) authentication.getPrincipal();
 
         String registrationId = "unknown";
-        if (authentication instanceof OAuth2AuthenticationToken token){
+        if (authentication instanceof OAuth2AuthenticationToken token) {
             registrationId = token.getAuthorizedClientRegistrationId();
         }
         logger.info("OAuth2 login via: {}", registrationId);
 
         User user;
-        switch (registrationId){
+
+        switch (registrationId) {
             case "google" -> {
                 String googleId = oAuth2User.getAttributes().getOrDefault("sub", "").toString();
                 String name = oAuth2User.getAttributes().getOrDefault("name", "").toString();
                 Object rawEmail = oAuth2User.getAttributes().get("email");
                 String email = (rawEmail != null) ? rawEmail.toString().trim().toLowerCase() : "";
 
-                // Google hamesha verified email deta hai. Agar email nahi mila to
-                // account banana hi nahi chahiye — warna "<name>@google.com" jaisa
-                // fabricated email se account collision / takeover ho sakta hai.
+                // Rejects Google login when the email or provider ID is missing.
                 if (email.isBlank()) {
-                    logger.warn("Google login me email nahi mila — account create nahi kiya");
+                    logger.warn("Google login: email not provided.");
                     response.sendRedirect(frontEndSuccessUrl + "?error=email_not_provided");
                     return;
                 }
+
                 if (googleId.isBlank()) {
-                    logger.warn("Google login me 'sub' (provider id) nahi mila — account create nahi kiya");
+                    logger.warn("Google login: provider ID not provided.");
                     response.sendRedirect(frontEndSuccessUrl + "?error=provider_id_missing");
                     return;
                 }
 
                 user = linkOrCreateOAuthUser(email, name, googleId, Provider.GOOGLE);
             }
-            case "github"->{
-                String name=oAuth2User.getAttributes().getOrDefault("login","").toString();
-                String githubId=oAuth2User.getAttributes().getOrDefault("id","").toString();
+            case "github" -> {
+                String name = oAuth2User.getAttributes().getOrDefault("login", "").toString();
+                String githubId = oAuth2User.getAttributes().getOrDefault("id", "").toString();
                 Object rawEmail = oAuth2User.getAttributes().get("email");
                 String email = (rawEmail != null) ? rawEmail.toString().trim().toLowerCase() : "";
 
-                // GitHub private email hone par email null aata hai. Tab hum
-                // fabricated email use karte the — jo collision/takeover ka
-                // source tha. Ab aisa nahi karte: email ke bina OAuth login fail.
+                // Rejects GitHub login when the email or provider ID is missing.
                 if (email.isBlank()) {
-                    logger.warn("GitHub login me email nahi mila (private email?) — account create nahi kiya");
+                    logger.warn("GitHub login: email not provided.");
                     response.sendRedirect(frontEndSuccessUrl + "?error=email_not_provided");
                     return;
                 }
+
                 if (githubId.isBlank()) {
-                    logger.warn("GitHub login me 'id' (provider id) nahi mila — account create nahi kiya");
+                    logger.warn("GitHub login: provider ID not provided.");
                     response.sendRedirect(frontEndSuccessUrl + "?error=provider_id_missing");
                     return;
                 }
@@ -103,45 +103,27 @@ public class OAuth2SuccessHandler implements AuthenticationSuccessHandler {
             }
         }
 
-        //username
-        //user email
-        //new usercreate
-        //jwt token--token ke sath front --pe fir redirect.
-
-
-
-        //refresh token bana ke dunga:
-        String jti= UUID.randomUUID().toString();
-        RefreshToken refreshTokenOb=RefreshToken.builder()
+        // Creates and stores the refresh token.
+        String jti = UUID.randomUUID().toString();
+        RefreshToken refreshTokenOb = RefreshToken.builder()
                 .jti(jti)
                 .user(user)
                 .revoked(false)
                 .expiresAt(Instant.now().plusSeconds(jwtService.getRefreshTtlSeconds()))
                 .build();
+
         refreshTokenRepository.save(refreshTokenOb);
+
+        // Generates access and refresh tokens and attaches the refresh cookie.
         String accessToken = jwtService.generateAccessToken(user);
         String refreshToken = jwtService.generateRefreshToken(user, refreshTokenOb.getJti());
-        cookieService.attachRefreshCookie(response,refreshToken,(int)jwtService.getRefreshTtlSeconds());
+        cookieService.attachRefreshCookie(response, refreshToken, (int) jwtService.getRefreshTtlSeconds());
 
-        // Access token ko URL fragment me nahi bhejte (referrer leak risk).
-        // Frontend /oauth/success page par redirect hota hai aur wahan
-        // refresh cookie se hi naya access token fetch karta hai.
-       // response.getWriter().write("login successful");
+        // Redirects to the frontend without exposing the access token in the URL.
         response.sendRedirect(frontEndSuccessUrl);
     }
 
-    /**
-     * OAuth account ko existing user se link karo ya naya user banao.
-     *
-     * SECURITY: Pehle sirf email dekh kar existing account mila jata tha — bina
-     * providerId compare kiye. Isse koi bhi OAuth account jiska email match karta
-     * us existing account (ROLE_ADMIN bhi) ko hijack kar let tha.
-     *
-     * Ab sirf tab link hota hai jab:
-     *   1) existing user ka provider SAME ho, AUR
-     *   2) providerId SAME ho (matlab wahi OAuth identity)
-     * Otherwise naya user banaya jata hai.
-     */
+    // Links a verified OAuth identity or creates a separate user account.
     private User linkOrCreateOAuthUser(String email, String name, String providerId, Provider provider) {
 
         Role role = roleRepository
@@ -155,24 +137,23 @@ public class OAuth2SuccessHandler implements AuthenticationSuccessHandler {
             boolean sameProviderId = providerId.equals(existing.getProviderId());
 
             if (sameProvider && sameProviderId) {
-                // Wahi OAuth identity pe wapas aa raha hai — normal login
+                // Updates the existing account for the same OAuth identity.
                 existing.setName(name);
                 return userRepository.save(existing);
             }
 
             if (sameProvider && !sameProviderId) {
-                // Same provider, alag provider id → alag user hai jo same email
-                // use kar raha hai. Existing account ko link NAHI karenge.
+                // Prevents linking a different OAuth identity with the same email.
                 logger.warn("OAuth login: email {} already linked to a different {} account (providerId mismatch) — "
                         + "creating a separate account", email, provider);
             } else {
-                // Local/password account ya doosre provider ka account — link mat karo.
-                // Pehle yahan account takeover ho sakta tha.
+                // Prevents linking OAuth identities to local or other-provider accounts.
                 logger.warn("OAuth login: email {} already exists with provider {} — not linking, "
                         + "creating a separate account", email, existing.getProvider());
             }
         }
 
+        // Creates a new user with the default user role.
         User newUser = User.builder()
                 .email(email)
                 .name(name)
@@ -180,6 +161,7 @@ public class OAuth2SuccessHandler implements AuthenticationSuccessHandler {
                 .provider(provider)
                 .providerId(providerId)
                 .build();
+
         newUser.getRoles().add(role);
         return userRepository.save(newUser);
     }

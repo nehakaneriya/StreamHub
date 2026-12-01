@@ -1,14 +1,10 @@
-# ─────────────────────────────────────────────────────────────
-# QA Profile — Testing environment ke liye
-# Dev aur Prod ke beech ka environment
-# Real data nahi — test data use hota hai
-# ─────────────────────────────────────────────────────────────
+# QA Profile — Testing environment
 
 server:
-  port: ${SERVER_PORT:2912}       # Dev se alag port taaki conflict na ho
+  port: ${SERVER_PORT:2912}
 
 spring:
-  # ── Database — QA ka alag test database ───────────────────
+  # Database
   datasource:
     url: ${DB_URL:jdbc:mysql://localhost:3306/streamhubdb}
     username: ${DB_USERNAME:root}
@@ -18,7 +14,7 @@ spring:
       maximum-pool-size: 10
       connection-timeout: 30000
 
-  # ── JPA / Hibernate ───────────────────────────────────────
+  # JPA / Hibernate
   jpa:
     hibernate:
       ddl-auto: create-drop
@@ -27,7 +23,7 @@ spring:
       hibernate:
         format_sql: false
 
-  # ── OAuth2 ────────────────────────────────────────────────
+  # OAuth2
   security:
     oauth2:
       client:
@@ -46,13 +42,12 @@ spring:
               - user:email
               - read:user
 
-    # ── JWT ─────────────────────────────────────────────────
+    # JWT
     jwt:
-      # QA mein bhi secret env se hi aayega — koi hardcoded fallback nahi.
       secret: ${JWT_SECRET:}
       allow-ephemeral-secret: false
       issuer: ${JWT_ISSUER:qa.streamhub.com}
-      access-ttl-seconds: ${JWT_ACCESS_TTL_SECONDS:600}    # QA mein thoda zyada time
+      access-ttl-seconds: ${JWT_ACCESS_TTL_SECONDS:600}
       refresh-ttl-seconds: ${JWT_REFRESH_TTL_SECONDS:86400}
       refresh-token-cookie-name: ${JWT_REFRESH_COOKIE_NAME:refreshToken}
       admin-refresh-token-cookie-name: ${JWT_ADMIN_REFRESH_COOKIE_NAME:adminRefreshToken}
@@ -61,7 +56,7 @@ spring:
       cookie-same-site: ${JWT_COOKIE_SAME_SITE:lax}
       cookie-domain: ${JWT_COOKIE_DOMAIN:}
 
-  # ── Mail (email verification / OTP) ─────────────────────────
+  # Mail (email verification / OTP)
   mail:
     host: ${MAIL_HOST:smtp.gmail.com}
     port: ${MAIL_PORT:587}
@@ -78,7 +73,7 @@ spring:
           timeout: 5000
           writetimeout: 5000
 
-  # ── Redis (cache + JWT blacklist + OTP) ────────────────────────
+  # Redis (cache + JWT blacklist + OTP)
   data:
     redis:
       host: ${REDIS_HOST:localhost}
@@ -87,7 +82,7 @@ spring:
       timeout: 5000ms
       client-type: JEDIS
 
-# ── Swagger — QA mein ON (testing ke liye) ────────────────────
+# Swagger
 springdoc:
   api-docs:
     enabled: true

@@ -1,6 +1,5 @@
 package com.neha.StreamHub.controllers;
 
-
 import com.neha.StreamHub.config.AppConstants;
 import com.neha.StreamHub.dtos.common.UserDto;
 import com.neha.StreamHub.services.UserService;
@@ -17,42 +16,38 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1/users")
 public class UserController {
 
-
     private final UserService userService;
 
-    //create user api
-    // Sirf ADMIN — koi bhi logged-in user apna account enable karwa sakta tha
-    // (registration bypass). Normal user registration sirf /api/v1/auth/register se.
-    @PreAuthorize("hasRole('"+ AppConstants.ADMIN_ROLE +"')")
+    // ADMIN: Creates a new user.
+    @PreAuthorize("hasRole('" + AppConstants.ADMIN_ROLE + "')")
     @PostMapping
-    public ResponseEntity<UserDto> createUser(@RequestBody UserDto userDto){
+    public ResponseEntity<UserDto> createUser(@RequestBody UserDto userDto) {
         return ResponseEntity.status(HttpStatus.CREATED).body(userService.createUser(userDto));
     }
 
-    //get all user api
-    // Sirf ADMIN — pehle ye endpoint kisi bhi authenticated user ko poori user table de raha tha
-    @PreAuthorize("hasRole('"+ AppConstants.ADMIN_ROLE +"')")
+    // ADMIN: Retrieves all users.
+    @PreAuthorize("hasRole('" + AppConstants.ADMIN_ROLE + "')")
     @GetMapping
-    public ResponseEntity<Iterable<UserDto>> getAllUsers(){
+    public ResponseEntity<Iterable<UserDto>> getAllUsers() {
         return ResponseEntity.ok(userService.getAllUsers());
     }
 
-    //get user By Email
+    // Retrieves a user by email.
     @GetMapping("/email/{email}")
-    public ResponseEntity<UserDto> getUserByEmail(@PathVariable("email") String email){
+    public ResponseEntity<UserDto> getUserByEmail(@PathVariable("email") String email) {
         return ResponseEntity.ok(userService.getUserByEmail(email));
     }
 
-    //delete user
-    //api/v1/users/{userId}
+    // Deletes the user's own account or an account as an admin.
     @DeleteMapping("/{userId}")
-    public ResponseEntity<Void> deleteUser(@PathVariable("userId") String userId, Authentication authentication){
+    public ResponseEntity<Void> deleteUser(
+            @PathVariable("userId") String userId,
+            Authentication authentication) {
 
         if (authentication == null || authentication.getName() == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
 
-        //Check: ya apna account hai ya ADMIN hai
         UserDto existingUser = userService.getUserById(userId);
         boolean isAdmin = authentication.getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority)
@@ -67,15 +62,17 @@ public class UserController {
         return ResponseEntity.noContent().build();
     }
 
-    //update user
+    // Updates the user's own account or an account as an admin.
     @PutMapping("/{userId}")
-    public ResponseEntity<UserDto> updateUser(@RequestBody UserDto userDto, @PathVariable("userId") String userId, Authentication authentication){
+    public ResponseEntity<UserDto> updateUser(
+            @RequestBody UserDto userDto,
+            @PathVariable("userId") String userId,
+            Authentication authentication) {
 
         if (authentication == null || authentication.getName() == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
 
-        // Check: ya apna account hai ya ADMIN hai
         UserDto existingUser = userService.getUserById(userId);
         boolean isAdmin = authentication.getAuthorities().stream()
                 .map(GrantedAuthority::getAuthority)
@@ -89,10 +86,10 @@ public class UserController {
         return ResponseEntity.ok(userService.updateUser(userDto, userId));
     }
 
-    //get User By ID
-    @PreAuthorize("hasRole('"+ AppConstants.ADMIN_ROLE +"')")
+    // ADMIN: Retrieves a user by ID.
+    @PreAuthorize("hasRole('" + AppConstants.ADMIN_ROLE + "')")
     @GetMapping("/{userId}")
-    public ResponseEntity<UserDto> getUserByID(@PathVariable("userId") String userId){
+    public ResponseEntity<UserDto> getUserByID(@PathVariable("userId") String userId) {
         return ResponseEntity.ok(userService.getUserById(userId));
     }
 }

@@ -7,7 +7,7 @@ import java.time.Instant;
 
 @Entity
 @Table(name = "video_views", indexes = {
-        // Repeat-view check ke liye fast lookup — user+video pair
+        // Speeds up repeat-view checks for user and video pairs.
         @Index(name = "idx_view_video_user", columnList = "video_id, user_id"),
         @Index(name = "idx_view_video_ip", columnList = "video_id, viewer_ip")
 })
@@ -26,12 +26,12 @@ public class VideoView {
     @JoinColumn(name = "video_id", nullable = false)
     private Video video;
 
-    // login user ke liye; guest (bina login) hone par null rahega
+    // Stores the logged-in user; remains null for guest viewers.
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id")
     private User user;
 
-    // guest viewers ke liye (login na hona) — based on IP
+    // Stores the viewer's IP address for guest view tracking.
     @Column(length = 45)
     private String viewerIp;
 

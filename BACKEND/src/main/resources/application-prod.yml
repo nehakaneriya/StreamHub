@@ -1,21 +1,7 @@
-# ─────────────────────────────────────────────────────────────
-# PROD Profile — Production server ke liye
-# Koi bhi default value NAHI — sabhi env vars server pe set karo
-# Missing variable = app start nahi hogi (intentional)
-# ─────────────────────────────────────────────────────────────
-
 server:
   port: ${SERVER_PORT:2911}
-  # IMPORTANT: nginx ke peeche hone par Spring ko X-Forwarded-* headers
-  # trust karne chahiye — warna OAuth2 redirect URLs galat host banenge
-  # aur generated links (http://backend:2911) bahar leak honge.
   forward-headers-strategy: framework
   servlet:
-    # OAuth2 flow state session me store hoti hai — cookie Secure honi chahiye.
-    # IMPORTANT: same-site STRICT nahi ho sakta. Google se wapas aane wala
-    # callback ek cross-site top-level navigation hai — Strict me JSESSIONID
-    # send hi nahi hota aur login "authorization_request_not_found" pe fail
-    # ho jata hai. Lax top-level GET pe cookie bhejta hai (OAuth ke liye sahi).
     session:
       cookie:
         secure: true
@@ -31,7 +17,7 @@ spring:
     password: ${DB_PASSWORD}
     driver-class-name: com.mysql.cj.jdbc.Driver
     hikari:
-      maximum-pool-size: 20           # Prod mein zyada connections
+      maximum-pool-size: 20
       minimum-idle: 5
       connection-timeout: 30000
       idle-timeout: 600000
@@ -40,9 +26,6 @@ spring:
   # ── JPA / Hibernate ───────────────────────────────────────
   jpa:
     hibernate:
-      # NOTE: `validate` sirf tab sahi hai jab schema pehle se exist kare.
-      # PEHLI deployment ke liye DDL_AUTO=update set karo (tables ban jayenge),
-      # phir wapas `validate` pe switch kar do (production me auto-DDL nahi chahiye).
       ddl-auto: ${DDL_AUTO:validate}
     show-sql: false
     properties:
@@ -77,14 +60,9 @@ spring:
       refresh-ttl-seconds: ${JWT_REFRESH_TTL_SECONDS:604800}  # 7 days prod mein
       refresh-token-cookie-name: ${JWT_REFRESH_COOKIE_NAME:refreshToken}
       admin-refresh-token-cookie-name: ${JWT_ADMIN_REFRESH_COOKIE_NAME:adminRefreshToken}
-      # Prod mein HTTPS zaroori hai. Agar HTTP pe test kar rahe ho to
-      # JWT_COOKIE_SECURE=false karo — warna browser Secure cookie reject karega.
       cookie-secure: ${JWT_COOKIE_SECURE:true}
       cookie-http-only: ${JWT_COOKIE_HTTP_ONLY:true}
-      # Lax — OAuth redirect ke baad refresh flow ke liye safe aur compatible.
       cookie-same-site: ${JWT_COOKIE_SAME_SITE:lax}
-      # Khaali = host-only cookie (recommended). IP-based deploy me domain
-      # kabhi bhi set mat karo — browser Domain=<IP> wali cookie reject karta hai.
       cookie-domain: ${JWT_COOKIE_DOMAIN:}
 
   # ── Mail (email verification / OTP) ─────────────────────────
@@ -109,7 +87,7 @@ spring:
     redis:
       host: ${REDIS_HOST}
       port: ${REDIS_PORT:6379}
-      password: ${REDIS_PASSWORD}      # prod me Redis password zaroori hai
+      password: ${REDIS_PASSWORD}
       timeout: 5000ms
       client-type: JEDIS
 
@@ -127,7 +105,7 @@ app:
   otp:
     ttl-seconds: ${OTP_TTL_SECONDS:300}
     resend-cooldown-seconds: ${OTP_RESEND_COOLDOWN_SECONDS:60}
-    log-otp: false                   # prod mein OTP log KABHI nahi hoga
+    log-otp: false
   auth:
     frontend:
       success-redirect: ${FRONT_END_SUCCESS_REDIRECT}
@@ -137,9 +115,9 @@ app:
     password: ${ADMIN_PASSWORD}
   security:
     blacklist:
-      fail-closed: true                   # prod me revoked token Redis outage me bhi reject
+      fail-closed: true
   dev-tools:
-    enabled: false                       # prod me dev tools BAND (sirf dev me)
+    enabled: false
   ratelimit:
     login:
       max-attempts: ${RATE_LIMIT_LOGIN_MAX:5}
@@ -151,7 +129,7 @@ app:
       max-attempts: ${RATE_LIMIT_RESEND_MAX:3}
       window-minutes: ${RATE_LIMIT_RESEND_WINDOW:60}
 
-# ── Logging — Prod mein sirf errors ───────────────────────────
+# ── Logging
 logging:
   level:
     root: ERROR
@@ -159,4 +137,4 @@ logging:
     org.springframework.security: ERROR
     org.springframework.web: ERROR
   file:
-    name: ${LOG_FILE_PATH:logs/streamhub.log}   # File mein save hoga
+    name: ${LOG_FILE_PATH:logs/streamhub.log}

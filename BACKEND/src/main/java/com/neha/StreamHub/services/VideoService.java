@@ -44,7 +44,7 @@ public interface VideoService {
     //delete video (Db+ folder)
     void delete(String videoId);
 
-    // Record a unique view — same user + same video sirf ek baar count hota hai
+    // Record a unique view
     void incrementView(String videoId, UUID userId, String viewerIp);
 
     List<VideoDto> getVideosByUserEmail(String email);

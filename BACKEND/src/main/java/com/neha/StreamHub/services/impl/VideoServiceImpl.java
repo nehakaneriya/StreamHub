@@ -84,8 +84,7 @@ public class VideoServiceImpl implements VideoService {
     private final VideoCacheService videoCacheService;
     private final com.neha.StreamHub.repositories.CategoryRepository categoryRepository;
 
-    // ================= ABR TARGET RESOLUTIONS =================
-    // label, height, video-bitrate, maxrate, bufsize, audio-bitrate
+    // Stores the configuration for each adaptive streaming resolution.
     private record Resolution(String label, int height, String videoBitrate, String maxrate, String bufsize, String audioBitrate) {}
 
     private static final int DEFAULT_PAGE_SIZE = 10;
@@ -96,12 +95,6 @@ public class VideoServiceImpl implements VideoService {
     // Thumbnail ka file name (HLS output folder me)
     public static final String THUMBNAIL_FILE_NAME = "thumbnail.jpg";
 
-    /**
-     * Transcode karne wale resolutions.
-     * CONFIGURABLE — chhote server (1-2 GB RAM) pe 4 resolutions transcode karne
-     * me CPU/RAM bohot lagta hai. `app.upload.target-resolutions` se kam kar sakte ho
-     * (jaise "720p,480p,240p" ya sirf "480p").
-     */
     private static final List<Resolution> ALL_RESOLUTIONS = List.of(
             new Resolution("1080p", 1080, "5000k", "5350k", "7500k", "192k"),
             new Resolution("720p", 720, "2800k", "2996k", "4200k", "128k"),
@@ -125,7 +118,6 @@ public class VideoServiceImpl implements VideoService {
                 .filter(s -> !s.isEmpty())
                 .collect(Collectors.toSet());
 
-        // Transcode resolutions — config se filter karo (chhote server ke liye)
         List<String> requested = Arrays.stream(targetResolutionsRaw.split(","))
                 .map(String::trim)
                 .map(s -> s.toLowerCase())
@@ -156,13 +148,13 @@ public class VideoServiceImpl implements VideoService {
             throw new BadRequestException("Uploaded file is empty");
         }
 
-        // 2. Size check — config se limit (default 100 MB)
+        // 2. Size check
         if (file.getSize() > maxUploadSizeBytes) {
             throw new BadRequestException("File is too large. Maximum allowed size is "
                     + (maxUploadSizeBytes / (1024 * 1024)) + " MB");
         }
 
-        // 3. Filename sanitize — sirf safe characters rakho
+        // 3. Filename sanitize
         String raw = file.getOriginalFilename();
         if (raw == null || raw.isBlank()) {
             throw new BadRequestException("Invalid file name");
@@ -197,23 +189,17 @@ public class VideoServiceImpl implements VideoService {
 
             // 8. Save metadata in a database
             video.setFilePath(filePath.toString());
-            // Content-Type client pe se trust NAHI karte — extension se derive karo.
-            // Warna text/html upload karke API origin pe stored XSS serve ho sakta tha.
             video.setContentType(contentTypeFor(extension));
-
-            // Category nahi bheji gayi to default 'other' set karo
             if (video.getCategory() == null || video.getCategory().isBlank()) {
                 video.setCategory(CategoryServiceImpl.DEFAULT_CATEGORY_SLUG);
             } else {
                 video.setCategory(validateCategory(video.getCategory()));
             }
-
             savedVideo = videoRepository.save(video);
 
             // 9. Start video processing (HLS conversion)
             processVideo(savedVideo.getVideoId());
 
-            // 10. Naya video add hua — cached video list purani ho gayi, clear karo
             evictScrollCacheAfterCommit();
 
             // 11. Return saved video info
@@ -223,13 +209,11 @@ public class VideoServiceImpl implements VideoService {
             cleanupFailedUpload(filePath, savedVideo);
             throw new VideoProcessingException("Video upload failed", e);
         } catch (RuntimeException e) {
-            // DB save ya transcode fail hua → disk pe reh gayi file aur DB row ko clean karo
             cleanupFailedUpload(filePath, savedVideo);
             throw e;
         }
     }
 
-    // Transcode/DB fail hone par disk + DB se leftovers clean karo
     private void cleanupFailedUpload(Path filePath, Video savedVideo) {
         try {
             Files.deleteIfExists(filePath);
@@ -249,18 +233,16 @@ public class VideoServiceImpl implements VideoService {
             }
         }
     }
-
-    // Filename se har unsafe character hata do — sirf letters, digits, dot, dash, underscore
     private String sanitizeFileName(String raw) {
         String cleaned = StringUtils.cleanPath(raw);
-        // basename lo — directory components hata do
+
         int lastSlash = Math.max(cleaned.lastIndexOf('/'), cleaned.lastIndexOf('\\'));
         if (lastSlash >= 0) {
             cleaned = cleaned.substring(lastSlash + 1);
         }
-        // Sirf safe characters rakho
+
         cleaned = cleaned.replaceAll("[^A-Za-z0-9._-]", "_");
-        // ".." jaisa koi bhi sequence hata do
+
         while (cleaned.contains("..")) {
             cleaned = cleaned.replace("..", ".");
         }
@@ -268,7 +250,7 @@ public class VideoServiceImpl implements VideoService {
         if (cleaned.isBlank()) {
             throw new BadRequestException("Invalid file name");
         }
-        // Filename length limit (filesystem limit + header injection se bachao)
+
         if (cleaned.length() > 120) {
             String ext = extensionOf(cleaned);
             cleaned = cleaned.substring(0, 120 - (ext.isEmpty() ? 0 : ext.length() + 1));
@@ -304,17 +286,14 @@ public class VideoServiceImpl implements VideoService {
         };
     }
 
-
     @Override
     public VideoDto get(String videoId) {
-
         Video video = videoRepository.findById(videoId).orElseThrow(() -> new ResourceNotFoundException("Video not found"));
         return mapToDto(video);
     }
 
     @Override
     public VideoDto getByTitle(String title) {
-        // Pehle ye UnsupportedOperationException throw karta tha (500 + dead code)
         return videoRepository.findByTitle(title)
                 .map(this::mapToDto)
                 .orElseThrow(() -> new ResourceNotFoundException("Video not found"));
@@ -327,18 +306,13 @@ public class VideoServiceImpl implements VideoService {
                                            Instant createdBefore,
                                            String contentType,
                                            String category,
-
                                            String scrollId,
                                            int pageSize,
                                            String sortBy,
                                            Sort.Direction sortDirection) {
 
         log.debug("Checking cache for search={} userId={} createdAfter={} createdBefore={} contentType={} category={} scrollId={} pageSize={} sortBy={} sortDirection={}",search,userId,createdAfter,createdBefore,contentType,category,scrollId,pageSize,sortBy,sortDirection);
-
-        // Page size ko clamp karo — client pageSize=1000000 bhej kar poori table
-        // heap me load kar sakta tha (OOM DoS).
         int effectivePageSize = clampPageSize(pageSize);
-
         ScrollResponse<VideoDto> cachedScrollResponse = videoCacheService.getCachedScrollResponse(search, userId, createdAfter, createdBefore, contentType, category, scrollId, effectivePageSize, sortBy, sortDirection);
 
         if (cachedScrollResponse != null) {
@@ -347,7 +321,6 @@ public class VideoServiceImpl implements VideoService {
         }
 
         log.debug("Cache miss,querying database");
-
         ScrollPosition scrollPosition;
         try {
             scrollPosition = ScrollPositionCodec.decode(scrollId);
@@ -376,19 +349,15 @@ public class VideoServiceImpl implements VideoService {
         if (validatedSortBy.equals("createdAt")) {
             sort = Sort.by(direction, validatedSortBy);
         } else {
-            // For non-unique fields, add a secondary sort by createdAt to ensure consistent ordering
             sort = Sort.by(direction, validatedSortBy).and(Sort.by(direction,"createdAt"));
         }
 
-        // Statement is for actual database call
         Window<Video> window = videoRepository.findBy(
                 specification,
                 query -> query.limit(effectivePageSize)
                         .sortBy(sort)
                         .scroll(scrollPosition));
 
-        // N+1 fix: Video.user LAZY hai — har row ke liye alag SELECT jaata tha.
-        // Ab users ko ek query me batch load karte hain.
         List<Video> videoEntities = window.getContent();
         Map<UUID, User> userMap = loadUsers(videoEntities);
 
@@ -403,7 +372,6 @@ public class VideoServiceImpl implements VideoService {
             nextScrollId = ScrollPositionCodec.encode(nextPosition);
         }
 
-
         ScrollResponse<VideoDto> responseToReturn = ScrollResponse.<VideoDto>builder()
                 .content(videos)
                 .scrollId(nextScrollId)
@@ -415,7 +383,6 @@ public class VideoServiceImpl implements VideoService {
         return responseToReturn;
     }
 
-    // Page size ko safe range me clamp karo (1..50)
     private int clampPageSize(int pageSize) {
         if (pageSize < 1) {
             return DEFAULT_PAGE_SIZE;
@@ -423,13 +390,6 @@ public class VideoServiceImpl implements VideoService {
         return Math.min(pageSize, MAX_PAGE_SIZE);
     }
 
-    /**
-     * Category slug validate karo.
-     *
-     * Pehle koi bhi client string DB me likh di jati thi — jo categories table
-     * me exist nahi karti thi (referential integrity drift) aur 50+ chars hone
-     * par MySQL truncation error (500) deti thi.
-     */
     private String validateCategory(String category) {
         String slug = category.trim().toLowerCase();
 
@@ -448,8 +408,6 @@ public class VideoServiceImpl implements VideoService {
         return slug;
     }
 
-    // Validate and map sort field to prevent SQL injection and ensure valid fields
-    // Validate and map sort field
     private String validateAndMapSortField(String sortBy) {
 
         if (sortBy == null || sortBy.isBlank()) {
@@ -468,12 +426,10 @@ public class VideoServiceImpl implements VideoService {
         };
     }
 
-    // ================= ABR VIDEO PROCESSING (multi-resolution) =================
     @Override
     public String processVideo(String videoId) {
         Video video = videoRepository.findById(videoId).orElseThrow(() -> new ResourceNotFoundException("Video not found"));
 
-        // Containment check — file path aur HLS output dono storage root ke andar hone chahiye
         Path baseVideoDir = Paths.get(DIR).toAbsolutePath().normalize();
         Path hlsBaseDir = Paths.get(HLS_DIR).toAbsolutePath().normalize();
         Path videoPath = Paths.get(video.getFilePath()).toAbsolutePath().normalize();
@@ -488,25 +444,19 @@ public class VideoServiceImpl implements VideoService {
         try {
             Files.createDirectories(outputBase);
 
-            // 1. Original video ki width/height ffprobe se nikalo
             int[] dimensions = getVideoDimensions(videoPath);
             int originalWidth = dimensions[0];
             int originalHeight = dimensions[1];
             double aspectRatio = (double) originalWidth / originalHeight;
 
-            // 2. Sirf wahi resolutions banao jo original se chhoti/equal hain
-            //    (upscaling se quality nahi sudhregi, sirf storage/time waste hoga)
             List<Resolution> eligible = targetResolutions.stream()
                     .filter(r -> r.height() <= originalHeight)
                     .toList();
 
-            // Agar original video sabse chhoti target resolution se bhi chhota hai,
-            // to kam se kam ek variant zaroor banao
             if (eligible.isEmpty()) {
                 eligible = List.of(targetResolutions.get(targetResolutions.size() - 1));
             }
 
-            // 3. Har eligible resolution ke liye alag ffmpeg command chalao (sequential loop)
             List<Resolution> generated = new ArrayList<>();
             for (Resolution res : eligible) {
                 boolean success = transcodeToResolution(videoPath, outputBase, res);
@@ -514,27 +464,17 @@ public class VideoServiceImpl implements VideoService {
                     generated.add(res);
                 }
             }
-
             if (generated.isEmpty()) {
                 throw new VideoProcessingException("Video Processing Fail !! No resolution could be generated");
             }
-
-            // 4. Master playlist generate karo — jo sab available variants ko list kare
             generateMasterPlaylist(outputBase, generated, aspectRatio);
-
-            // 5. Thumbnail banao (pehla frame) — feed ke cards isse use karte hain.
-            //    Pehle har card apna HLS master playlist load karta tha (12+ playlist
-            //    + segment requests per page).
             generateThumbnail(videoPath, outputBase);
-
             return videoId;
-
         } catch (IOException ex) {
             throw new VideoProcessingException("Video Processing fail !!", ex);
         }
     }
 
-    // ffprobe se original video ka width aur height nikalta hai
     private int[] getVideoDimensions(Path videoPath) {
         try {
             List<String> cmd = List.of(
@@ -553,7 +493,6 @@ public class VideoServiceImpl implements VideoService {
                 output = reader.readLine();
             }
 
-            // Timeout lagao — process hang ho to request thread block na rahe
             boolean finished = process.waitFor(PROCESS_TIMEOUT_MINUTES, TimeUnit.MINUTES);
             if (!finished) {
                 process.destroyForcibly();
@@ -564,9 +503,6 @@ public class VideoServiceImpl implements VideoService {
                 throw new VideoProcessingException("Could not detect video resolution (ffprobe failed)");
             }
 
-            // csv output format: width,height
-            // Parsing defensive honi chahiye — pehle parts[0]/parts[1] se
-            // ArrayIndexOutOfBoundsException aa sakta tha (500 + raw message leak)
             String[] parts = output.trim().split(",");
             if (parts.length < 2) {
                 throw new VideoProcessingException("Could not parse video dimensions (unexpected ffprobe output)");
@@ -592,7 +528,6 @@ public class VideoServiceImpl implements VideoService {
         }
     }
 
-    // Ek resolution ke liye ffmpeg se HLS segments + playlist banata hai
     private boolean transcodeToResolution(Path inputPath, Path outputBase, Resolution res) {
         try {
             Path resDir = outputBase.resolve(res.label());
@@ -612,7 +547,6 @@ public class VideoServiceImpl implements VideoService {
             ProcessBuilder processBuilder = buildProcess(ffmpegCmd);
             processBuilder.inheritIO();
             Process process = processBuilder.start();
-            // Timeout — runaway ffmpeg request threads na rok kar le
             boolean finished = process.waitFor(PROCESS_TIMEOUT_MINUTES, TimeUnit.MINUTES);
             if (!finished) {
                 process.destroyForcibly();
@@ -620,7 +554,6 @@ public class VideoServiceImpl implements VideoService {
                 return false;
             }
             return process.exitValue() == 0;
-
         } catch (IOException e) {
             throw new VideoProcessingException("Video Processing fail for resolution: " + res.label(), e);
         } catch (InterruptedException e) {
@@ -629,7 +562,6 @@ public class VideoServiceImpl implements VideoService {
         }
     }
 
-    // Thumbnail generate karo — video ka pehla frame (2 second par)
     private void generateThumbnail(Path inputPath, Path outputBase) {
         Path thumbnail = outputBase.resolve(THUMBNAIL_FILE_NAME);
         try {
@@ -645,7 +577,7 @@ public class VideoServiceImpl implements VideoService {
             ProcessBuilder processBuilder = buildProcess(cmd);
             processBuilder.redirectErrorStream(true);
             Process process = processBuilder.start();
-            // Output drain karo warna process buffer fill hone se atak jayega
+
             try (InputStream ignored = process.getInputStream()) {
                 // no-op
             }
@@ -659,7 +591,6 @@ public class VideoServiceImpl implements VideoService {
                 log.warn("Thumbnail generation failed for {}", inputPath.getFileName());
             }
         } catch (IOException e) {
-            // Thumbnail failure se video upload fail nahi hona chahiye
             log.warn("Could not generate thumbnail: {}", e.getMessage());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -667,10 +598,8 @@ public class VideoServiceImpl implements VideoService {
         }
     }
 
-    // master.m3u8 likhta hai — sab generated resolutions ko bandwidth+resolution tag ke saath list karta hai
     private void generateMasterPlaylist(Path outputBase, List<Resolution> generated, double aspectRatio) throws IOException {        StringBuilder sb = new StringBuilder();
         sb.append("#EXTM3U\n");
-
         for (Resolution res : generated) {
             int bandwidth = parseBitrateToBps(res.videoBitrate()) + parseBitrateToBps(res.audioBitrate());
             int width = calculateWidth(res.height(), aspectRatio);
@@ -678,26 +607,20 @@ public class VideoServiceImpl implements VideoService {
                     .append(",RESOLUTION=").append(width).append("x").append(res.height()).append("\n");
             sb.append(res.label()).append("/playlist.m3u8\n");
         }
-
         Files.writeString(outputBase.resolve("master.m3u8"), sb.toString());
     }
 
-    // "2800k" -> 2800000
     private int parseBitrateToBps(String bitrate) {
         String cleaned = bitrate.toLowerCase().replace("k", "");
         return Integer.parseInt(cleaned) * 1000;
     }
 
-    // Height se width nikalta hai (original aspect ratio maintain karke), even number banata hai
     private int calculateWidth(int height, double aspectRatio) {
         int width = (int) Math.round(height * aspectRatio);
         if (width % 2 != 0) width += 1;
         return width;
     }
 
-    // ProcessBuilder banata hai — args ko LIST ke roop me pass karo, kabhi string join karke
-    // cmd.exe /c me na daalo. cmd.exe apna command parsing khud karta hai, jisse
-    // user-controlled filename (& | > ^ %) se command injection ho sakta tha.
     private ProcessBuilder buildProcess(List<String> cmd) {
         return new ProcessBuilder(cmd);
     }
@@ -708,7 +631,6 @@ public class VideoServiceImpl implements VideoService {
         Video video = videoRepository.findById(videoId)
                 .orElseThrow(() -> new ResourceNotFoundException("Video not found"));
 
-        // Title/description sirf tab update karo jab naye values bheji gayi hon
         if (title != null && !title.isBlank()) {
             video.setTitle(title);
         }
@@ -716,16 +638,11 @@ public class VideoServiceImpl implements VideoService {
             video.setDescription(description);
         }
 
-        // Category update
         if (category != null && !category.isBlank()) {
             video.setCategory(validateCategory(category));
         }
-
         Video updatedVideo = videoRepository.save(video);
-
-        // Video edit hua — cached feed purani ho gayi, clear karo
         evictScrollCacheAfterCommit();
-
         return mapToDto(updatedVideo);
     }
 
@@ -741,25 +658,16 @@ public class VideoServiceImpl implements VideoService {
         commentRepository.deleteByVideo_VideoId(videoId);
         videoViewRepository.deleteByVideo_VideoId(videoId);
 
-        // Path capture kar lo — file delete transaction ke BAAD hoga
         Path originalFile = Paths.get(video.getFilePath());
 
-        //DB record delete
         videoRepository.delete(video);
 
-        // ── File delete TRANSACTION ke bahar ──────────────────────────────
-        // Pehle file delete hota tha aur phir DB delete — file delete fail hone
-        // par transaction rollback hota tha lekin DB row bacha rehta tha
-        // (aur vice-versa: commit fail ho to files permanently gayab).
-        // Ab: DB delete + file delete alag-alag, dono best-effort.
         deleteFileQuietly(originalFile);
         deleteHlsDirectory(videoId);
 
-        // Video delete hua — cached list clear karo
         evictScrollCacheAfterCommit();
     }
 
-    // File delete best-effort — failure pe exception nahi, sirf log
     private void deleteFileQuietly(Path path) {
         try {
             if (path != null && Files.exists(path)) {
@@ -770,7 +678,6 @@ public class VideoServiceImpl implements VideoService {
         }
     }
 
-    // HLS folder delete — best effort, exception message me absolute path leak na ho
     private void deleteHlsDirectory(String videoId) {
         try {
             Path base = Paths.get(HLS_DIR).toAbsolutePath().normalize();
@@ -788,15 +695,10 @@ public class VideoServiceImpl implements VideoService {
         }
     }
 
-    // Cache eviction transaction COMMIT ke baad kare — warna ek concurrent read
-    // pre-commit data se cache repopulate kar deta tha (10 min stale feed).
     private void evictScrollCacheAfterCommit() {
         videoCacheService.evictScrollCacheAfterCommit();
     }
 
-
-    // View record karta hai — 30s watch ke baad frontend bhejta hai.
-    // Same user + same video ka view 24h window me ek baar hi count hota hai (refresh spam protection)
     @Override
     @Transactional
     public void incrementView(String videoId, UUID userId, String viewerIp) {
@@ -804,25 +706,19 @@ public class VideoServiceImpl implements VideoService {
         Video video = videoRepository.findById(videoId)
                 .orElseThrow(() -> new ResourceNotFoundException("Video not found"));
 
-        // 24h window — last 24 ghante me view ho chuka hai kya?
         Instant windowStart = Instant.now().minus(Duration.ofHours(24));
-
         boolean alreadyCounted;
-
         if (userId != null) {
             alreadyCounted = videoViewRepository
                     .existsByVideo_VideoIdAndUser_IdAndViewedAtAfter(videoId, userId, windowStart);
         } else {
-            // Guest — IP based check
             alreadyCounted = viewerIp != null && videoViewRepository
                     .existsByVideo_VideoIdAndViewerIpAndViewedAtAfter(videoId, viewerIp, windowStart);
         }
-
         if (alreadyCounted) {
             return; // 24h me ek hi view — count nahi badhega
         }
 
-        // Naya view — video_views me row insert karo aur video ka total count +1 karo
         User viewer = null;
         if (userId != null) {
             viewer = userRepository.findById(userId).orElse(null);
@@ -834,11 +730,7 @@ public class VideoServiceImpl implements VideoService {
                 .viewerIp(userId != null ? null : viewerIp)
                 .viewedAt(Instant.now())
                 .build());
-
-        // Atomic increment — read-modify-write se lost updates nahi honge
         videoRepository.incrementViewCount(videoId);
-
-        // Count badal gaya — cached list clear karo
         evictScrollCacheAfterCommit();
     }
 
@@ -877,13 +769,6 @@ public class VideoServiceImpl implements VideoService {
     private VideoDto mapToDto(Video video) {
         return mapToDto(video, null);
     }
-
-    /**
-     * Video -> DTO mapping.
-     *
-     * @param userMap pre-loaded users (N+1 avoid karne ke liye). Null hone par
-     *                user lazily load ho jayega.
-     */
     private VideoDto mapToDto(Video video, Map<UUID, User> userMap) {
         VideoDto dto = new VideoDto();
         dto.setVideoId(video.getVideoId());
@@ -897,15 +782,10 @@ public class VideoServiceImpl implements VideoService {
         if (video.getUser() != null) {
             dto.setUserId(video.getUser().getId() != null ? video.getUser().getId().toString() : null);
             dto.setUserName(video.getUser().getName());
-            // SECURITY: userEmail yahan populate NAHI hota — ye mapping public
-            // feed / single video / channel ke liye hai. Email expose karne se
-            // koi bhi anonymous visitor uploader ke email harvest kar sakta tha.
-            // Admin listing alag mapping (AdminServiceImpl) use karti hai.
         }
         return dto;
     }
 
-    // N+1 fix: in videos ke saare users ek hi query me load karo
     private Map<UUID, User> loadUsers(List<Video> videos) {
         if (videos == null || videos.isEmpty()) {
             return Map.of();
@@ -913,7 +793,6 @@ public class VideoServiceImpl implements VideoService {
         Set<UUID> ids = videos.stream()
                 .map(Video::getUser)
                 .filter(Objects::nonNull)
-                // getId() lazy proxy pe initialization trigger nahi karta
                 .map(User::getId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
@@ -927,5 +806,5 @@ public class VideoServiceImpl implements VideoService {
         }
         return map;
     }
-
 }
+

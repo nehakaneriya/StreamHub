@@ -26,8 +26,7 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 @Slf4j
 public class GlobalExceptionHandler {
 
-    // ===================== Authentication =====================
-
+    // Handles authentication failures.
     @ExceptionHandler({
             UsernameNotFoundException.class,
             BadCredentialsException.class,
@@ -40,9 +39,6 @@ public class GlobalExceptionHandler {
 
         log.warn("Authentication Error for {}: {}", request.getRequestURI(), ex.getMessage());
 
-        // SECURITY: Pehle ex.getMessage() client ko jata tha — jisse attacker
-        // ko pata chal jata tha ki email registered hai ya nahi (user enumeration).
-        // Ab generic message — details sirf server log me.
         ApiError error = ApiError.of(
                 HttpStatus.UNAUTHORIZED.value(),
                 "Unauthorized",
@@ -53,8 +49,7 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(error);
     }
 
-    // ===================== JWT =====================
-
+    // Handles invalid or expired JWT tokens.
     @ExceptionHandler({
             ExpiredJwtException.class,
             JwtException.class
@@ -75,8 +70,7 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(error);
     }
 
-    // ===================== Resource Not Found =====================
-
+    // Handles requests for resources that do not exist.
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<ErrorResponse> handleResourceNotFoundException(
             ResourceNotFoundException ex) {
@@ -90,8 +84,7 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(response);
     }
 
-    // ===================== Bad Request =====================
-
+    // Handles invalid request data.
     @ExceptionHandler({
             BadRequestException.class,
             IllegalArgumentException.class
@@ -107,8 +100,7 @@ public class GlobalExceptionHandler {
         return ResponseEntity.badRequest().body(response);
     }
 
-    // ===================== Duplicate Resource =====================
-
+    // Handles duplicate resource conflicts.
     @ExceptionHandler(DuplicateResourceException.class)
     public ResponseEntity<ErrorResponse> handleDuplicateResource(
             DuplicateResourceException ex) {
@@ -122,8 +114,7 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(response);
     }
 
-    // ===================== Video Processing =====================
-
+    // Handles video processing failures.
     @ExceptionHandler(VideoProcessingException.class)
     public ResponseEntity<ErrorResponse> handleVideoProcessingException(
             VideoProcessingException ex) {
@@ -138,16 +129,14 @@ public class GlobalExceptionHandler {
                 .body(response);
     }
 
-    // ===================== Validation =====================
-
+    // Handles field-level and object-level validation errors.
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ErrorResponse> handleValidationException(
             MethodArgumentNotValidException ex) {
 
-        // getFieldError() null ho sakta hai (object-level validation error) —
-        // pehle yahan NPE throw hota tha jisse 500 aa jata tha instead of 400
         String message = "Validation failed";
         var fieldError = ex.getBindingResult().getFieldError();
+
         if (fieldError != null && fieldError.getDefaultMessage() != null) {
             message = fieldError.getDefaultMessage();
         } else {
@@ -166,9 +155,7 @@ public class GlobalExceptionHandler {
         return ResponseEntity.badRequest().body(response);
     }
 
-    // ===================== Upload / Request errors =====================
-
-    /** Multipart limit cross karne par 413 (pehle 500 aata tha) */
+    // Handles requests that exceed the upload size limit.
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<ErrorResponse> handleMaxUploadSizeExceeded(
             MaxUploadSizeExceededException ex,
@@ -185,7 +172,7 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).body(response);
     }
 
-    /** Malformed JSON body → 400 */
+    // Handles malformed JSON request bodies.
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ErrorResponse> handleNotReadable(
             HttpMessageNotReadableException ex,
@@ -202,7 +189,7 @@ public class GlobalExceptionHandler {
         return ResponseEntity.badRequest().body(response);
     }
 
-    /** Path variable / request param ka type galat (jaise non-UUID id) → 400 */
+    // Handles invalid path variable or request parameter types.
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ErrorResponse> handleTypeMismatch(
             MethodArgumentTypeMismatchException ex,
@@ -219,7 +206,7 @@ public class GlobalExceptionHandler {
         return ResponseEntity.badRequest().body(response);
     }
 
-    /** Missing required request parameter → 400 */
+    // Handles missing required request parameters.
     @ExceptionHandler(MissingServletRequestParameterException.class)
     public ResponseEntity<ErrorResponse> handleMissingParam(
             MissingServletRequestParameterException ex,
@@ -236,7 +223,7 @@ public class GlobalExceptionHandler {
         return ResponseEntity.badRequest().body(response);
     }
 
-    /** Galat HTTP method → 405 */
+    // Handles unsupported HTTP methods.
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
     public ResponseEntity<ErrorResponse> handleMethodNotSupported(
             HttpRequestMethodNotSupportedException ex,
@@ -251,7 +238,7 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).body(response);
     }
 
-    /** Data integrity violation → 409 (pehle 500 + SQL details leak) */
+    // Handles database integrity conflicts without exposing SQL details.
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ErrorResponse> handleDataIntegrity(
             DataIntegrityViolationException ex,
@@ -268,8 +255,7 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).body(response);
     }
 
-    // ===================== Mail Delivery =====================
-
+    // Handles email delivery failures.
     @ExceptionHandler(MailDeliveryException.class)
     public ResponseEntity<ErrorResponse> handleMailDelivery(
             MailDeliveryException ex,
@@ -286,8 +272,7 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(response);
     }
 
-    // ===================== Rate Limiting =====================
-
+    // Handles rate limit violations.
     @ExceptionHandler(TooManyRequestsException.class)
     public ResponseEntity<ErrorResponse> handleTooManyRequests(
             TooManyRequestsException ex,
@@ -304,16 +289,7 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(response);
     }
 
-    // ===================== Fallback =====================
-
-    /**
-     * Catch-all handler.
-     *
-     * SECURITY: Pehle ye `ex.getMessage()` client ko bhejta tha — jisme SQL
-     * constraint names, Hibernate internals, absolute server file paths aur
-     * parser messages leak hote the. Ab message generic rakha gaya hai aur
-     * details sirf server log me jaati hain.
-     */
+    // Handles unexpected exceptions without exposing internal details.
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiError> handleException(
             Exception ex,

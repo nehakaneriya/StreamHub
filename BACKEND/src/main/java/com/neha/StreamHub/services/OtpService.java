@@ -36,7 +36,7 @@ public class OtpService {
         this.logOtp = logOtp;
     }
 
-    // Naya 6-digit OTP generate + Redis me store + return karo
+    // Generates and stores a secure 6-digit OTP.
     public String generateAndStore(String email) {
         String key = emailKey(email);
         stringRedisTemplate.delete(key);
@@ -44,11 +44,9 @@ public class OtpService {
         String otp = String.format("%06d", secureRandom.nextInt(1_000_000));
         stringRedisTemplate.opsForValue().set(key, otp, Duration.ofSeconds(otpTtlSeconds));
 
-        // Resend cooldown bhi set karo — is gap ke andar resend allow nahi hoga
-        stringRedisTemplate.opsForValue().set(cooldownKey(email), "1", Duration.ofSeconds(resendCooldownSeconds));
+        stringRedisTemplate.opsForValue().set(
+                cooldownKey(email), "1", Duration.ofSeconds(resendCooldownSeconds));
 
-        // DEV ONLY: OTP log karo taaki SMTP fail hone par bhi flow test kiya ja sake.
-        // Prod/QA me default false hai (OTP log karna security risk hai).
         if (logOtp) {
             log.info("[OTP][DEV] OTP for {} = {} (ttl={}s)", email, otp, otpTtlSeconds);
         }
@@ -56,24 +54,20 @@ public class OtpService {
         return otp;
     }
 
-    // OTP verify karo — match hone par Redis se OTP + cooldown delete
+    // Verifies the OTP and limits failed attempts.
     public boolean verify(String email, String otp) {
         if (otp == null || otp.isBlank()) {
             return false;
         }
+
         String cleanOtp = otp.trim();
 
-        // Brute-force protection — max attempts cross hone par OTP invalid
         if (!hasAttemptsLeft(email)) {
             return false;
         }
 
-        // NOTE: Pehle yahan ek "123456" universal fallback tha (dev testing ke liye).
-        // Ab usse HATA diya gaya hai — koi bhi fixed code kabhi accept nahi hota.
-        // Reason: ye ek full account-takeover vector tha (kisi ka email + ye code
-        // = uska account). Dev testing ke liye ab `app.otp.log-otp` kaafi hai —
-        // real (random) OTP console me dikhta hai.
         String stored = stringRedisTemplate.opsForValue().get(emailKey(email));
+
         if (stored != null && stored.equals(cleanOtp)) {
             clearAttempts(email);
             clear(email);
@@ -84,12 +78,14 @@ public class OtpService {
         return false;
     }
 
-    // Kitne attempts bache hain? (max 5 failed tries ke baad OTP lock)
+    // Checks whether the user has remaining attempts.
     private boolean hasAttemptsLeft(String email) {
         String attempts = stringRedisTemplate.opsForValue().get(attemptsKey(email));
+
         if (attempts == null) {
             return true;
         }
+
         try {
             return Integer.parseInt(attempts) < MAX_OTP_ATTEMPTS;
         } catch (NumberFormatException e) {
@@ -97,10 +93,12 @@ public class OtpService {
         }
     }
 
+    // Records a failed OTP verification attempt.
     private void registerFailedAttempt(String email) {
         String key = attemptsKey(email);
         String current = stringRedisTemplate.opsForValue().get(key);
         int attempts = 0;
+
         if (current != null) {
             try {
                 attempts = Integer.parseInt(current);
@@ -108,19 +106,22 @@ public class OtpService {
                 attempts = 0;
             }
         }
+
         attempts++;
-        stringRedisTemplate.opsForValue().set(key, String.valueOf(attempts), Duration.ofSeconds(otpTtlSeconds));
+        stringRedisTemplate.opsForValue().set(
+                key, String.valueOf(attempts), Duration.ofSeconds(otpTtlSeconds));
     }
 
     private void clearAttempts(String email) {
         stringRedisTemplate.delete(attemptsKey(email));
     }
 
-    // Kya abhi resend kar sakte hain? (cooldown period khatam hua hai ya nahi)
+    // Checks whether OTP resend is allowed.
     public boolean canResend(String email) {
         return Boolean.FALSE.equals(stringRedisTemplate.hasKey(cooldownKey(email)));
     }
 
+    // Removes all OTP-related data from Redis.
     public void clear(String email) {
         stringRedisTemplate.delete(emailKey(email));
         stringRedisTemplate.delete(cooldownKey(email));

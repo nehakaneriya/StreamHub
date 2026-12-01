@@ -14,20 +14,7 @@ public class JwtBlacklistService {
 
     private final RedisTemplate<String, Object> redisTemplate;
 
-    /**
-     * Redis check fail hone par kya karein?
-     *
-     * true  = fail-CLOSED → token reject (prod/qa: revoked token Redis outage
-     *         me bhi accept na ho)
-     * false = fail-OPEN  → token allow (dev: local Redis band hone par app
-     *         poori tarah down na ho)
-     *
-     * NOTE: Risk fail-open ka sirf itna hai ki ek revoked ACCESS token apni
-     * remaining TTL (max 5 min) tak valid reh sakta hai. Refresh token ke liye
-     * ye risk nahi hai — wo DB se validate hota hai (RefreshTokenRepository),
-     * Redis se independent.
-     */
-    private final boolean failClosed;
+        private final boolean failClosed;
 
     public JwtBlacklistService(
             RedisTemplate<String, Object> redisTemplate,
@@ -53,14 +40,6 @@ public class JwtBlacklistService {
         }
     }
 
-    /**
-     * Check karein ki token blacklisted hai ya nahi.
-     *
-     * SECURITY: Pehle ye hamesha FALSE return karta tha (fail-open) — jisse
-     * logout/revoke Redis outage ke dauraan silently no-op ho jata tha.
-     * Ab behaviour configurable hai: prod/qa fail-CLOSED, dev fail-OPEN
-     * (warna local Redis band karte hi poora login down ho jata).
-     */
     public boolean isTokenBlacklisted(String token) {
         try {
             String key = UserKeyGenerator.getJwtBlacklistKey(token);

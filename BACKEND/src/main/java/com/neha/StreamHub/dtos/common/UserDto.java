@@ -20,29 +20,23 @@ public class UserDto {
     private String email;
     private String name;
 
-    // Sirf incoming request (register/update) mein password read hoga,
-    // response JSON mein kabhi serialize nahi hoga — hash leak prevent karta hai
+    // Accepts passwords in requests but excludes them from API responses.
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private String password;
 
-    // Password change karte waqt current password bhejna zaroori hai
-    // (WRITE_ONLY — response me kabhi nahi jayega)
+    // Accepts the current password for password changes without exposing it in responses.
     @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private String currentPassword;
 
     @Builder.Default
-    private boolean enable=true;
+    private boolean enable = true;
 
     private Instant createdAt;
     private Instant updatedAt;
 
     @Builder.Default
-    private Provider provider=Provider.LOCAL;
+    private Provider provider = Provider.LOCAL;
 
     @Builder.Default
-    private Set<RoleDto> roles=new HashSet<>();
-
-
-
-
+    private Set<RoleDto> roles = new HashSet<>();
 }

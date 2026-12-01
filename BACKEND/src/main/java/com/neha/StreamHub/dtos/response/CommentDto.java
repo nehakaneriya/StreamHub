@@ -21,18 +21,18 @@ public class CommentDto {
     private String videoId;
     private String videoTitle;
 
-    // Commenter ki display info
+    // Commenter's display details.
     private String userId;
     private String userName;
     private String userEmail;
 
-    // Agar ye ek reply hai, to parent comment ka ID (null = top-level comment)
+    // ID of the parent comment; null for top-level comments.
     private String parentCommentId;
 
-    // Is comment ke replies (sirf top-level comments ke liye bhara jata hai)
+    // Replies associated with the top-level comment.
     @Builder.Default
     private List<CommentDto> replies = new ArrayList<>();
 
-    // Admin dwara hide kiya gaya hai ya nahi
+    // Indicates whether the comment is hidden by an admin.
     private boolean hidden;
 }

@@ -145,21 +145,6 @@ public class VideoController {
         return ResponseEntity.ok(Map.of("viewCount", videoService.get(videoId).getViewCount()));
     }
 
-    /**
-     * Guest viewer ki identity banao.
-     *
-     * BUG FIX: Pehle X-Forwarded-For client-controlled header use hota tha
-     * (guest apne views fake kar sakta tha), aur jab header absent hota tha to
-     * literal "unknown" use hota tha — jisse SAARE anonymous viewers ek hi
-     * bucket me gir jate the aur sirf pehla guest hi count hota tha.
-     *
-     * Ab:
-     *   1. Ek signed-in-guest ke liye ek random visitor cookie (HttpOnly) use
-     *      hota hai — per-visitor dedup sahi chalta hai.
-     *   2. Cookie na hone par remote address use hota hai (X-Real-IP nginx
-     *      $remote_addr se set karta hai, client spoof nahi kar sakta).
-     *   3. Value ko hash karke store karte hain (raw IP DB me nahi jata).
-     */
     private String resolveGuestViewerId(HttpServletRequest request, HttpServletResponse response,
                                         String forwardedFor, String realIp) {
         // 1. Visitor cookie
@@ -271,9 +256,7 @@ public class VideoController {
         if (contentType == null) {
             contentType = "application/octet-stream";
         }
-        // SECURITY: content-type hamesha video/* hona chahiye. Pehle client ka
-        // content-type store hota tha (text/html possible) — jo API origin pe
-        // stored XSS ban jata tha. Ab DTO me hamesha video/* derive hota hai.
+
         if (!contentType.startsWith("video/")) {
             contentType = "application/octet-stream";
         }
@@ -344,8 +327,7 @@ public class VideoController {
         }
 
         // SECURITY: rangeStart validate nahi tha — "bytes=999999999-" par
-        // contentLength negative ho jata tha (NegativeArraySizeException) aur
-        // "bytes=0-2147483647" par poora file heap me load ho jata tha (OOM).
+
         if (rangeStart < 0 || rangeStart >= fileLength) {
             return ResponseEntity.status(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE).build();
         }
@@ -421,9 +403,6 @@ public class VideoController {
     @Value("${file.video.hls}")
     private  String HLS_DIR;
 
-    // Thumbnail (pehla frame) — feed ke cards isse use karte hain.
-    // Pehle har card apna HLS master playlist load karta tha, jisse ek page
-    // par 12+ playlist + segment requests ho jate the.
     @GetMapping("/{videoId}/thumbnail.jpg")
     public ResponseEntity<Resource> serveThumbnail(@PathVariable String videoId) {
 

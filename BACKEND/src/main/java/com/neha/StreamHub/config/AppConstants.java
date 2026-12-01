@@ -31,18 +31,14 @@ public class AppConstants {
             // Public categories list (filter chips + upload dropdown ke liye)
             "/api/v1/categories",
 
-            // NOTE: Public VIDEO endpoints (feed, single video, HLS, stream) jaan-boojh kar
-            // YAHAN nahi rakhe. Ye method-specific hain (sirf GET) aur SecurityConfig me
-            // alag se define kiye gaye hain — taaki POST/PUT/DELETE video rules
-            // shadow na ho (Spring Security first-match-wins hai).
     };
 
-    // ─── COMMENTS: GET public hai, POST/DELETE SecurityConfig mein method-wise protected ───
+    // COMMENTS: GET public hai, POST/DELETE SecurityConfig mein method-wise protected ───
     public static final String COMMENTS_GET_PATTERN = "/api/v1/videos/*/comments";
 
-    // ─── ADMIN ONLY ──────────────────────────────────────────────────────────
+    // ADMIN ONLY
     public static final String[] AUTH_ADMIN_URLS = {
-            "/api/v1/admin/**",    // poora admin panel
+            "/api/v1/admin/**",
     };
 
     public static final String ADMIN_ROLE = "ADMIN";

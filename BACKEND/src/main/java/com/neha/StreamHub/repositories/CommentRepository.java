@@ -12,26 +12,25 @@ import java.util.List;
 @Repository
 public interface CommentRepository extends JpaRepository<Comment, String> {
 
-    // Ek particular video ke saare top-level comments (replies alag se, nested aayenge) — naye sabse pehle
+    // Retrieves top-level comments for a video, newest first.
     List<Comment> findByVideo_VideoIdAndParentCommentIsNullOrderByCreatedAtDesc(String videoId);
 
-    // ADMIN — poore platform ke saare comments (flat list, replies bhi isme aa jayenge), naye sabse pehle
+    // ADMIN: Retrieves all platform comments, newest first.
     List<Comment> findAllByOrderByCreatedAtDesc();
 
-    // ADMIN — paginated version (unbounded findAll memory exhaustion kar sakta tha)
+    // ADMIN: Retrieves all comments with pagination.
     Page<Comment> findAllByOrderByCreatedAtDesc(Pageable pageable);
 
-    // Ek video ke total comments count (admin table ke liye)
+    // Counts all comments for a specific video.
     long countByVideo_VideoId(String videoId);
 
-    // Saare videos ke comment counts ek hi query me — [videoId, count] pairs
+    // Retrieves comment counts for all videos in a single query.
     @Query("SELECT c.video.videoId, COUNT(c) FROM Comment c GROUP BY c.video.videoId")
     List<Object[]> countGroupedByVideoId();
 
-    // Video delete karne se pehle — REPLIES pehle delete karo (child rows),
-    // taaki self-referencing foreign key (parent_comment_id) error na de
+    // Deletes replies before deleting their parent comments.
     void deleteByVideo_VideoIdAndParentCommentIsNotNull(String videoId);
 
-    // Phir baaki (top-level) comments delete karo
+    // Deletes all comments associated with a video.
     void deleteByVideo_VideoId(String videoId);
 }

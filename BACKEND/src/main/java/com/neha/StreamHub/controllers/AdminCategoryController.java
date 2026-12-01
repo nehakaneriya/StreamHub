@@ -23,14 +23,14 @@ public class AdminCategoryController {
     private final CategoryService categoryService;
     private final AdminService adminService;
 
-    // Admin: nayi category add karo
+    // ADMIN: Creates a new category.
     @PostMapping
     public ResponseEntity<CategoryDto> createCategory(@RequestBody CategoryRequest request) {
         CategoryDto created = categoryService.createCategory(request.getName(), request.getDescription());
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
     }
 
-    // Admin: category edit / update karo
+    // ADMIN: Updates an existing category.
     @PutMapping("/{id}")
     public ResponseEntity<CategoryDto> updateCategory(
             @PathVariable String id,
@@ -40,13 +40,13 @@ public class AdminCategoryController {
         return ResponseEntity.ok(updated);
     }
 
-    // Admin: category delete karo — uske videos 'other' me move ho jayenge
+    // ADMIN: Deletes a category and moves its videos to "other".
     @DeleteMapping("/{id}")
     public ResponseEntity<Map<String, Object>> deleteCategory(@PathVariable String id) {
         return ResponseEntity.ok(categoryService.deleteCategory(id));
     }
 
-    // Admin: har category me kitne videos hain
+    // ADMIN: Retrieves video counts for each category.
     @GetMapping("/stats")
     public ResponseEntity<List<CategoryStatsDto>> getCategoryStats() {
         return ResponseEntity.ok(adminService.getCategoryStats());

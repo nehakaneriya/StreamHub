@@ -21,13 +21,14 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class CommentServiceImpl implements CommentService {
 
-    // Admin listing ke liye max rows (memory exhaustion se bachao)
+    // Maximum number of comments returned to admins.
     private static final int MAX_ADMIN_LIST_SIZE = 1000;
 
     private final CommentRepository commentRepository;
     private final UserRepository userRepository;
     private final VideoRepository videoRepository;
 
+    // Adds a comment or reply after validating the video, user, and parent comment.
     @Override
     public CommentDto addComment(String videoId, String text, String userEmail, String parentCommentId) {
 
@@ -49,13 +50,12 @@ public class CommentServiceImpl implements CommentService {
             parentComment = commentRepository.findById(parentCommentId)
                     .orElseThrow(() -> new ResourceNotFoundException("Parent comment not found"));
 
-            // 1-level-deep restriction — reply ka reply allowed nahi
-            // (agar parent khud kisi ka reply hai, to naya comment usi video ke top-level parent se link karo)
+            // Allows replies only to top-level comments.
             if (parentComment.getParentComment() != null) {
                 throw new IllegalArgumentException("Cannot reply to a reply. Only one level of replies is allowed.");
             }
 
-            // Parent comment usi video ka hona chahiye
+            // Ensures the parent comment belongs to the same video.
             if (!parentComment.getVideo().getVideoId().equals(videoId)) {
                 throw new IllegalArgumentException("Parent comment does not belong to this video");
             }
@@ -72,23 +72,24 @@ public class CommentServiceImpl implements CommentService {
         return mapToDtoPublic(saved);
     }
 
+    // Retrieves top-level comments and their replies for a video.
     @Override
     @Transactional(readOnly = true)
     public List<CommentDto> getCommentsByVideo(String videoId) {
 
-        // Video exist karta hai ya nahi, confirm kar lo (galat videoId pe 404 milna chahiye)
+        // Validates that the requested video exists.
         if (!videoRepository.existsById(videoId)) {
             throw new ResourceNotFoundException("Video not found");
         }
 
-        // Sirf top-level comments lao, har ek ke replies nested-list ke roop mein saath mein aayenge
-        // Hidden comments bhi bhejte hain taaki frontend bataye ki yeh comment hidden hai
+        // Includes hidden comments so the frontend can display their status.
         return commentRepository.findByVideo_VideoIdAndParentCommentIsNullOrderByCreatedAtDesc(videoId)
                 .stream()
                 .map(this::mapToDtoWithReplies)
                 .collect(Collectors.toList());
     }
 
+    // Deletes a comment if the requester owns it or is an admin.
     @Override
     public boolean deleteComment(String commentId, String requesterEmail, boolean isAdmin) {
 
@@ -101,17 +102,14 @@ public class CommentServiceImpl implements CommentService {
             return false;
         }
 
-        // Comment ke saare replies bhi automatically delete ho jayenge
-        // (Comment.replies field pe cascade = ALL, orphanRemoval = true lagaya hai)
+        // Deletes associated replies through cascade settings.
         commentRepository.delete(comment);
         return true;
     }
 
-    // ── ADMIN ─────────────────────────────────────────────────────────────
+    // ADMIN: Retrieves all comments with a maximum result limit.
     @Override
     public List<CommentDto> getAllComments() {
-        // Bounded — unbounded findAll() poori platform ki comments memory me
-        // load kar deta tha (OOM risk)
         return commentRepository
                 .findAllByOrderByCreatedAtDesc(PageRequest.of(0, MAX_ADMIN_LIST_SIZE))
                 .getContent()
@@ -120,14 +118,15 @@ public class CommentServiceImpl implements CommentService {
                 .collect(Collectors.toList());
     }
 
+    // ADMIN: Deletes a comment and its associated replies.
     @Override
     public void adminDeleteComment(String commentId) {
         Comment comment = commentRepository.findById(commentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Comment not found"));
-        // Replies bhi cascade se automatically delete ho jayenge
         commentRepository.delete(comment);
     }
 
+    // ADMIN: Hides a comment from public display.
     @Override
     public CommentDto hideComment(String commentId) {
         Comment comment = commentRepository.findById(commentId)
@@ -136,6 +135,7 @@ public class CommentServiceImpl implements CommentService {
         return mapToDto(commentRepository.save(comment));
     }
 
+    // ADMIN: Makes a hidden comment visible again.
     @Override
     public CommentDto unhideComment(String commentId) {
         Comment comment = commentRepository.findById(commentId)
@@ -144,10 +144,7 @@ public class CommentServiceImpl implements CommentService {
         return mapToDto(commentRepository.save(comment));
     }
 
-    /**
-     * Admin listing ke liye mapping — email ke saath.
-     * (sirf /api/v1/admin/comments par use hoti hai, jo ADMIN-only hai)
-     */
+    // ADMIN: Converts a comment entity into a DTO containing user email.
     private CommentDto mapToDto(Comment comment) {
         return CommentDto.builder()
                 .id(comment.getId())
@@ -163,13 +160,7 @@ public class CommentServiceImpl implements CommentService {
                 .build();
     }
 
-    /**
-     * PUBLIC mapping — email ke bina.
-     *
-     * SECURITY: Comment list public endpoint par hai, aur pehle har commenter ka
-     * email address response me chala jata tha. Ab sirf userId + userName
-     * jaata hai (frontend ownership check userId se karta hai).
-     */
+    // Converts a comment entity into a public DTO without exposing user email.
     private CommentDto mapToDtoPublic(Comment comment) {
         return CommentDto.builder()
                 .id(comment.getId())
@@ -184,7 +175,7 @@ public class CommentServiceImpl implements CommentService {
                 .build();
     }
 
-    // Top-level comment ke saath uske saare replies bhi nest karke deta hai (oldest reply pehle — natural reading order)
+    // Maps a top-level comment along with its replies in chronological order.
     private CommentDto mapToDtoWithReplies(Comment comment) {
         CommentDto dto = mapToDtoPublic(comment);
         List<CommentDto> replyDtos = comment.getReplies().stream()

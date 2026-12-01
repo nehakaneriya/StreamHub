@@ -62,24 +62,23 @@ public class AuthController {
     private final UserCacheService userCacheService;
     private final RateLimitService rateLimitService;
 
+    // Authenticates a user and issues access and refresh tokens.
     @PostMapping("/login")
     public ResponseEntity<TokenResponse> login(@RequestBody LoginRequest loginRequest, HttpServletResponse response) {
 
-        // Brute-force protection — 5 failed attempts ke baad account lock
+        // Limits repeated failed login attempts.
         String identifier = loginRequest.email();
         if (rateLimitService.isLoginBlocked(identifier)) {
             throw new TooManyRequestsException("Too many failed login attempts. Please try again later.");
         }
 
-        // authenticate
         Authentication authenticate = authenticate(loginRequest);
         User user = userRepository.findByEmailIgnoreCase(identifier).orElseThrow(() -> new BadCredentialsException("Invalid Username or Password"));
         if (!user.isEnable()) {
             throw new DisabledException("Please verify your email first");
-
         }
 
-        // Login successful — failure counter reset
+        // Resets the failure counter after successful login.
         rateLimitService.resetLoginFailures(identifier);
 
         String jti = UUID.randomUUID().toString();
@@ -90,40 +89,32 @@ public class AuthController {
                 .revoked(false)
                 .build();
 
-        //refresh token save--information
         refreshTokenRepository.save(refreshTokenOb);
 
-
-        //access token--generate
         String accessToken = jwtService.generateAccessToken(user);
         String refreshToken = jwtService.generateRefreshToken(user, refreshTokenOb.getJti());
 
-        // use cookie service to attach refresh token in cookie
+        // Stores the refresh token in an HttpOnly cookie.
         cookieService.attachRefreshCookie(response, refreshToken, (int) jwtService.getRefreshTtlSeconds());
         cookieService.addNoStoreHeaders(response);
 
         TokenResponse tokenResponse = TokenResponse.of(accessToken, null, jwtService.getAccessTtlSeconds(), mapper.map(user, UserDto.class));
         return ResponseEntity.ok(tokenResponse);
-
     }
 
+    // Authenticates credentials and records failed login attempts.
     private Authentication authenticate(LoginRequest loginRequest) {
         try {
-
             return authenticationManager.authenticate(new UsernamePasswordAuthenticationToken(loginRequest.email(), loginRequest.password()));
-
         } catch (DisabledException e) {
-            // Unverified (email OTP) ya admin-disabled user — clear message do
             throw new DisabledException("Please verify your email first");
         } catch (Exception e) {
-            // Failed attempt count karo — brute force protection
             rateLimitService.recordLoginFailure(loginRequest.email());
             throw new BadCredentialsException("Invalid Username or Password !!");
         }
     }
 
-
-    //access and refresh token renew karne lie lie api
+    // Validates and rotates the refresh token to issue new tokens.
     @PostMapping("/refresh")
     @Transactional
     public ResponseEntity<TokenResponse> refreshToken(
@@ -132,45 +123,40 @@ public class AuthController {
             HttpServletRequest request
     ) {
 
-
-        //Thread.sleep(5000);
-
         String refreshToken = readRefreshTokenFromRequest(body, request).orElseThrow(() -> new BadCredentialsException("Refresh token is missing"));
 
-
-        if(!jwtService.isRefreshToken(refreshToken)){
+        if (!jwtService.isRefreshToken(refreshToken)) {
             throw new BadCredentialsException("Invalid Refresh Token Type");
         }
 
         String jti = jwtService.getJti(refreshToken);
         UUID userId = jwtService.getUserId(refreshToken);
-        // Pessimistic lock ke saath — concurrent refresh me double-rotation nahi hoga
+
+        // Locks the token record to prevent concurrent refresh operations.
         RefreshToken storedRefreshToken = refreshTokenRepository.findByJtiForUpdate(jti)
                 .orElseThrow(() -> new BadCredentialsException("Refresh token not recognized"));
 
-        if(storedRefreshToken.isRevoked()){
-            // SECURITY: Reuse detection — pehle revoked token reuse hone par sirf
-            // 401 milta tha aur token family alive rehti thi. Ab poora family
-            // revoke kar dete hain (stolen token ka signal).
+        if (storedRefreshToken.isRevoked()) {
+            // Revokes all user tokens when a revoked token is reused.
             refreshTokenRepository.revokeAllForUser(storedRefreshToken.getUser().getId());
             throw new BadCredentialsException("Refresh token expired or revoked");
         }
 
-        if(storedRefreshToken.getExpiresAt().isBefore(Instant.now())){
+        if (storedRefreshToken.getExpiresAt().isBefore(Instant.now())) {
             throw new BadCredentialsException("Refresh token expired");
         }
 
-        if(!storedRefreshToken.getUser().getId().equals(userId)){
+        if (!storedRefreshToken.getUser().getId().equals(userId)) {
             throw new BadCredentialsException("Refresh token does not belong to this user");
         }
 
-        //refresh token ko rotate:
+        // Rotates the refresh token and records its replacement.
         storedRefreshToken.setRevoked(true);
-        String newJti= UUID.randomUUID().toString();
+        String newJti = UUID.randomUUID().toString();
         storedRefreshToken.setReplacedByToken(newJti);
         refreshTokenRepository.save(storedRefreshToken);
 
-        // Fresh user DB se fetch karo — roles lazy load issue avoid karne ke liye
+        // Reloads the user to fetch current roles.
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new BadCredentialsException("User not found"));
 
@@ -182,19 +168,17 @@ public class AuthController {
                 .build();
 
         refreshTokenRepository.save(newRefreshTokenOb);
-        String newAccessToken= jwtService.generateAccessToken(user);
+        String newAccessToken = jwtService.generateAccessToken(user);
         String newRefreshToken = jwtService.generateRefreshToken(user, newRefreshTokenOb.getJti());
-
 
         cookieService.attachRefreshCookie(response, newRefreshToken, (int) jwtService.getRefreshTtlSeconds());
         cookieService.addNoStoreHeaders(response);
         return ResponseEntity.ok(TokenResponse.of(newAccessToken, null, jwtService.getAccessTtlSeconds(), mapper.map(user, UserDto.class)));
-
     }
 
+    // Logs out the user and invalidates the current tokens.
     @PostMapping("/logout")
     public ResponseEntity<Void> logout(HttpServletRequest request, HttpServletResponse response) {
-        // Access token ko Redis blacklist karo — logout ke baad wahi token invalid ho
         blacklistAccessToken(request);
 
         readRefreshTokenFromRequest(null, request).ifPresent(token -> {
@@ -210,17 +194,14 @@ public class AuthController {
             }
         });
 
-        // Use CookieUtil (same behavior)
         cookieService.clearRefreshCookie(response);
         cookieService.addNoStoreHeaders(response);
         SecurityContextHolder.clearContext();
         return ResponseEntity.status(HttpStatus.NO_CONTENT).build();
     }
 
-
-    //this method will read refresh token from request header or body.
+    // Reads the refresh token from the cookie, request body, or headers.
     private Optional<String> readRefreshTokenFromRequest(RefreshTokenRequest body, HttpServletRequest request) {
-//            1. prefer reading refresh token from cookie
         if (request.getCookies() != null) {
 
             Optional<String> fromCookie = Arrays.stream(request.getCookies())
@@ -234,18 +215,15 @@ public class AuthController {
             }
         }
 
-        // 2 body:
         if (body != null && body.refreshToken() != null && !body.refreshToken().isBlank()) {
             return Optional.of(body.refreshToken());
         }
 
-        //3. custom header
         String refreshHeader = request.getHeader("X-Refresh-Token");
         if (refreshHeader != null && !refreshHeader.isBlank()) {
             return Optional.of(refreshHeader.trim());
         }
 
-        //Authorization = Bearer <token>
         String authHeader = request.getHeader(HttpHeaders.AUTHORIZATION);
         if (authHeader != null && authHeader.regionMatches(true, 0, "Bearer ", 0, 7)) {
             String candidate = authHeader.substring(7).trim();
@@ -261,14 +239,13 @@ public class AuthController {
         return Optional.empty();
     }
 
+    // Registers a new user.
     @PostMapping("/register")
     public ResponseEntity<UserDto> registerUser(@RequestBody UserDto userDto) {
         return ResponseEntity.status(HttpStatus.CREATED).body(authService.registerUser(userDto));
     }
 
-    // Cancel Registration — OTP dale bina cancel karne par unverified pending user delete ho jaye
-    // SECURITY: Ownership proof ke liye OTP zaroori hai — pehle koi bhi unauthenticated
-    // caller kisi bhi email ka pending account delete kar sakta tha.
+    // Cancels registration after verifying email ownership with OTP.
     @PostMapping("/cancel-registration")
     public ResponseEntity<Map<String, Object>> cancelRegistration(
             @RequestBody(required = false) Map<String, String> body,
@@ -292,13 +269,11 @@ public class AuthController {
         return ResponseEntity.ok(Map.of("message", "Registration cancelled successfully"));
     }
 
-    // ===================== EMAIL VERIFICATION (OTP) =====================
-
-    // OTP ko verify karo — match hone par user enable=true
+    // Verifies the email OTP and enables the user account.
     @PostMapping("/verify-otp")
     public ResponseEntity<Map<String, Object>> verifyOtp(@RequestBody VerifyOtpRequest req) {
 
-        // Brute-force protection — OTP guess karke 10^6 combinations try na ho sakein
+        // Limits repeated OTP verification attempts.
         if (rateLimitService.isOtpBlocked(req.email())) {
             throw new TooManyRequestsException("Too many verification attempts. Please request a new OTP.");
         }
@@ -324,11 +299,10 @@ public class AuthController {
         return ResponseEntity.ok(Map.of("message", "Email verified successfully. You can now login."));
     }
 
-    // Naya OTP bhejo (cooldown 60 sec ka hota hai)
+    // Resends the email verification OTP subject to rate limits and cooldown.
     @PostMapping("/resend-otp")
     public ResponseEntity<Map<String, Object>> resendOtp(@RequestBody ResendOtpRequest req) {
 
-        // Resend bhi limited — warna email spam / OTP flooding ho sakti hai
         if (rateLimitService.isResendBlocked(req.email())) {
             throw new TooManyRequestsException("Too many OTP requests. Please try again later.");
         }
@@ -351,8 +325,7 @@ public class AuthController {
         return ResponseEntity.ok(Map.of("message", "A new OTP has been sent to your email."));
     }
 
-    // Current logged-in user ki info return karo
-    // Agar user delete ho gaya to JwtAuthenticationFilter 401 return karega
+    // Returns the currently authenticated user's details.
     @GetMapping("/me")
     public ResponseEntity<UserDto> getCurrentUser(Authentication authentication) {
         if (authentication == null || authentication.getName() == null) {
@@ -363,11 +336,11 @@ public class AuthController {
         return ResponseEntity.ok(mapper.map(user, UserDto.class));
     }
 
-    // ===================== ADMIN AUTH =====================
+    // ADMIN: Authenticates an administrator and issues separate admin tokens.
     @PostMapping("/admin/login")
     public ResponseEntity<TokenResponse> adminLogin(@RequestBody LoginRequest loginRequest, HttpServletResponse response) {
 
-        // Admin login par bhi brute-force protection
+        // ADMIN: Applies brute-force protection to admin login.
         if (rateLimitService.isLoginBlocked("admin:" + loginRequest.email())) {
             throw new TooManyRequestsException("Too many failed login attempts. Please try again later.");
         }
@@ -378,10 +351,11 @@ public class AuthController {
 
         if (!user.isEnable()) throw new DisabledException("User is disabled");
 
-        // Sirf ADMIN allow karo
+        // ADMIN: Allows only users with the administrator role.
         boolean isAdmin = user.getRoles().stream()
                 .anyMatch(r -> r.getName().equals("ROLE_ADMIN"));
-        // "not an admin" vs "wrong password" alag message se user enumeration hota tha
+
+        // Uses a generic error message to prevent account enumeration.
         if (!isAdmin) {
             rateLimitService.recordLoginFailure("admin:" + loginRequest.email());
             throw new BadCredentialsException("Invalid credentials");
@@ -401,20 +375,20 @@ public class AuthController {
         String accessToken = jwtService.generateAccessToken(user);
         String refreshToken = jwtService.generateRefreshToken(user, refreshTokenOb.getJti());
 
-        // Admin ka ALAG cookie name
+        // ADMIN: Stores the refresh token in a separate admin cookie.
         cookieService.attachAdminRefreshCookie(response, refreshToken, (int) jwtService.getRefreshTtlSeconds());
         cookieService.addNoStoreHeaders(response);
 
         return ResponseEntity.ok(TokenResponse.of(accessToken, null, jwtService.getAccessTtlSeconds(), mapper.map(user, UserDto.class)));
     }
 
+    // ADMIN: Validates and rotates the administrator's refresh token.
     @PostMapping("/admin/refresh")
     @Transactional
     public ResponseEntity<TokenResponse> adminRefreshToken(
             HttpServletResponse response,
             HttpServletRequest request
     ) {
-        // Admin ka cookie name se token padho
         String refreshToken = readAdminRefreshTokenFromRequest(request)
                 .orElseThrow(() -> new BadCredentialsException("Admin refresh token is missing"));
 
@@ -423,28 +397,29 @@ public class AuthController {
 
         String jti = jwtService.getJti(refreshToken);
         UUID userId = jwtService.getUserId(refreshToken);
-        // Pessimistic lock ke saath — concurrent refresh me double-rotation nahi hoga
+
+        // Locks the token record to prevent concurrent refresh operations.
         RefreshToken stored = refreshTokenRepository.findByJtiForUpdate(jti)
                 .orElseThrow(() -> new BadCredentialsException("Refresh token not recognized"));
 
         if (stored.isRevoked()) {
-            // Reuse detection — poora family revoke
+            // ADMIN: Revokes all user tokens when a revoked token is reused.
             refreshTokenRepository.revokeAllForUser(stored.getUser().getId());
             throw new BadCredentialsException("Refresh token revoked");
         }
         if (stored.getExpiresAt().isBefore(Instant.now())) throw new BadCredentialsException("Refresh token expired");
         if (!stored.getUser().getId().equals(userId)) throw new BadCredentialsException("Token mismatch");
 
-        // Fresh user DB se fetch karo — roles lazy load issue avoid karne ke liye
+        // Reloads the user to fetch current roles.
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new BadCredentialsException("User not found"));
 
-        // Extra check: sirf ADMIN ka token accept karo
+        // ADMIN: Verifies that the token belongs to an administrator.
         boolean isAdmin = user.getRoles().stream()
                 .anyMatch(r -> r.getName().equals("ROLE_ADMIN"));
         if (!isAdmin) throw new BadCredentialsException("Access denied: not an admin");
 
-        // Rotate token
+        // Rotates the refresh token and stores its replacement.
         stored.setRevoked(true);
         String newJti = UUID.randomUUID().toString();
         stored.setReplacedByToken(newJti);
@@ -467,9 +442,9 @@ public class AuthController {
         return ResponseEntity.ok(TokenResponse.of(newAccessToken, null, jwtService.getAccessTtlSeconds(), mapper.map(user, UserDto.class)));
     }
 
+    // ADMIN: Logs out the administrator and invalidates the current tokens.
     @PostMapping("/admin/logout")
     public ResponseEntity<Void> adminLogout(HttpServletRequest request, HttpServletResponse response) {
-        // Admin access token bhi blacklist karo
         blacklistAccessToken(request);
 
         readAdminRefreshTokenFromRequest(request).ifPresent(token -> {
@@ -489,7 +464,7 @@ public class AuthController {
         return ResponseEntity.status(HttpStatus.NO_CONTENT).build();
     }
 
-    // Admin cookie se token padhne ka helper
+    // ADMIN: Reads the refresh token from the admin cookie.
     private Optional<String> readAdminRefreshTokenFromRequest(HttpServletRequest request) {
         if (request.getCookies() != null) {
             return Arrays.stream(request.getCookies())
@@ -501,8 +476,7 @@ public class AuthController {
         return Optional.empty();
     }
 
-    // Authorization header se access token nikal kar Redis blacklist me daalo
-    // TTL = token ki remaining validity — jab tak token expire hoga tab tak blocked rahega
+    // Adds a valid access token to the Redis blacklist until it expires.
     private void blacklistAccessToken(HttpServletRequest request) {
         String authHeader = request.getHeader(HttpHeaders.AUTHORIZATION);
         if (authHeader == null || !authHeader.regionMatches(true, 0, "Bearer ", 0, 7)) {
@@ -520,7 +494,7 @@ public class AuthController {
                 }
             }
         } catch (Exception ignored) {
-            // Token invalid hai to blacklist karne ki zaroorat nahi
+            // Ignores invalid tokens.
         }
     }
 }

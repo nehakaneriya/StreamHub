@@ -116,23 +116,6 @@ public class VideoCacheService {
         }
     }
 
-    /**
-     * Scroll cache evict karo.
-     *
-     * SECURITY/PERF: Pehle `redisTemplate.keys(pattern)` use hota tha — jo Redis ka
-     * POORA keyspace block karke scan karta hai. Ye har view increment / upload /
-     * update / delete par call hota tha, aur view endpoint public hai — matlab
-     * koi bhi baar baar request bhej ke Redis event loop block kar sakta tha.
-     *
-     * Ab incremental `SCAN` cursor use hota hai jo Redis ko block nahi karta.
-     */
-    /**
-     * Cache eviction transaction COMMIT ke baad kare.
-     *
-     * Agar eviction @Transactional method ke andar hoti hai to ek concurrent read
-     * eviction aur commit ke beech cache ko PRE-COMMIT data se repopulate kar
-     * deti thi — jisse stale feed 10 minute tak dikhti rahi.
-     */
     public void evictScrollCacheAfterCommit() {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {

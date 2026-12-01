@@ -7,18 +7,6 @@ import org.springframework.stereotype.Service;
 
 import java.time.Duration;
 
-/**
- * Redis-backed rate limiter / account lockout.
- *
- * SECURITY: Login, admin-login aur resend-OTP endpoints pe pehle koi bhi
- * protection nahi thi — password guessing, 6-digit OTP guessing (10^6 combos)
- * aur OTP/email spam sab unlimited the.
- *
- * Usage pattern:
- *   if (rateLimitService.isBlocked(key)) throw ...;
- *   try { ...success... rateLimitService.reset(key); }
- *   catch (...) { rateLimitService.recordFailure(key); throw ...; }
- */
 @Service
 @Slf4j
 public class RateLimitService {
@@ -84,20 +72,6 @@ public class RateLimitService {
         recordFailure(key("resend", identifier), Duration.ofMinutes(resendWindowMinutes));
     }
 
-    // ── Generic helpers ────────────────────────────────────────────────
-
-    /**
-     * Kya is identifier ke attempts limit cross kar chuke hain?
-     *
-     * NOTE: Redis down hone par ye FAIL-OPEN hai (block nahi karta). Pehle
-     * fail-closed tha — jisse Redis band hone par login hi completely
-     * block ho jati thi ("Too many failed login attempts"), jabki actually
-     * koi attempt hi nahi hua tha.
-     *
-     * Ye sahi trade-off hai: rate limiter ek defence-in-depth layer hai,
-     * primary control password hashing + account lockout hai. Ek transient
-     * Redis outage par poora auth flow down karna worse hai.
-     */
     public boolean isBlocked(String key, int maxAttempts) {
         try {
             String value = stringRedisTemplate.opsForValue().get(key);

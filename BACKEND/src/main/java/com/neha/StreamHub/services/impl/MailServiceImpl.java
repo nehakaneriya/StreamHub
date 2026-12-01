@@ -29,26 +29,29 @@ public class MailServiceImpl implements MailService {
     private long otpTtlSeconds;
 
     /**
-     * Gmail App Password me spaces aate hain ("abcd efgh ijkl mnop") — user
-     * seedha paste kar deta hai. JavaMail un spaces ke saath auth karta hai aur
-     * "Authentication failed" deta hai. Yahan trim kar dete hain.
+     * Removes leading and trailing whitespace from SMTP credentials
+     * to prevent authentication failures caused by incorrectly formatted values.
      */
     @PostConstruct
     public void trimMailCredentials() {
         if (mailSender instanceof JavaMailSenderImpl impl) {
             String username = impl.getUsername();
             String password = impl.getPassword();
+
             if (username != null && !username.equals(username.trim())) {
                 log.info("[MAIL] Trimmed whitespace from SMTP username");
                 impl.setUsername(username.trim());
             }
+
             if (password != null && !password.equals(password.trim())) {
-                log.info("[MAIL] Trimmed whitespace from SMTP password (Gmail app passwords me spaces aate hain)");
+                log.info("[MAIL] Trimmed whitespace from SMTP password");
                 impl.setPassword(password.trim());
             }
         }
     }
 
+    // Generates and sends an HTML verification email containing the OTP.
+    // Throws MailDeliveryException if the email cannot be delivered.
     @Override
     public void sendOtpEmail(String to, String name, String otp) {
         String displayName = (name == null || name.isBlank()) ? "there" : name;
@@ -67,19 +70,21 @@ public class MailServiceImpl implements MailService {
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+
             helper.setFrom(from);
             helper.setTo(to);
             helper.setSubject(appName + " — Verify your email");
             helper.setText(html, true);
+
             mailSender.send(message);
             log.info("[MAIL] OTP sent to {}", to);
+
         } catch (Exception e) {
-            // Pehle ye sirf log karta tha aur registration "successful" return kar deta tha —
-            // user ko phir pata hi nahi chalta tha ki email gaya hi nahi, aur wo
-            // "OTP has expired" pe atak jata tha. Ab error propagate karta hai taaki
-            // frontend clearly bata sake "email nahi gaya, dobara try karo".
+            // Propagate delivery failures so the registration process does not
+            // report success when the verification email was not sent.
             log.error("[MAIL][ERR-MAIL-001] Could not send OTP to {} — from={} Reason: {}",
                     to, from, e.getMessage(), e);
+
             throw new MailDeliveryException(
                     "We could not send the verification email. Please check your address and try again.", e);
         }

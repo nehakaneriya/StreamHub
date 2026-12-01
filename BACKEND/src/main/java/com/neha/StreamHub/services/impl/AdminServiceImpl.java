@@ -38,7 +38,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class AdminServiceImpl implements AdminService {
 
-    // Admin listing ke liye max rows (memory exhaustion se bachao)
+    // Maximum number of records returned in admin listings.
     private static final int MAX_ADMIN_LIST_SIZE = 1000;
 
     private final Logger logger = LoggerFactory.getLogger(AdminServiceImpl.class);
@@ -52,10 +52,10 @@ public class AdminServiceImpl implements AdminService {
     private final CategoryRepository categoryRepository;
     private final UserCacheService userCacheService;
 
+    // ADMIN: Retrieves dashboard statistics using database count queries.
     @Override
     public AdminDashboardDto getDashboardStats() {
 
-        // Counts DB side — pehle do baar findAll() call hota tha (poori table memory me)
         long totalUsers = userRepository.count();
         long totalVideos = videoRepository.count();
         long activeUsers = userRepository.countByEnableTrue();
@@ -70,10 +70,9 @@ public class AdminServiceImpl implements AdminService {
                 .build();
     }
 
+    // ADMIN: Retrieves a limited list of users.
     @Override
     public List<UserDto> getAllUsers() {
-
-        // Bounded — unbounded findAll() poori user table memory me load karta tha
         return userRepository.findAll(PageRequest.of(0, MAX_ADMIN_LIST_SIZE))
                 .getContent()
                 .stream()
@@ -81,6 +80,7 @@ public class AdminServiceImpl implements AdminService {
                 .collect(Collectors.toList());
     }
 
+    // ADMIN: Retrieves a user by their ID.
     @Override
     public UserDto getUserById(UUID userId) {
 
@@ -92,6 +92,7 @@ public class AdminServiceImpl implements AdminService {
         return modelMapper.map(user, UserDto.class);
     }
 
+    // ADMIN: Deletes a user and cleans up their videos, tokens, and cache.
     @Override
     @Transactional
     public void deleteUser(UUID userId) {
@@ -101,8 +102,7 @@ public class AdminServiceImpl implements AdminService {
                         new ResourceNotFoundException("User not found")
                 );
 
-        // Step 1: User ke saare videos ki files disk se delete karo
-        // (videos/ folder + videos_hls/ folder dono)
+        // Deletes the user's video files and HLS files.
         List<Video> userVideos = user.getVideos();
         if (userVideos != null && !userVideos.isEmpty()) {
             for (Video video : userVideos) {
@@ -114,17 +114,17 @@ public class AdminServiceImpl implements AdminService {
             }
         }
 
-        // Step 2: Refresh tokens delete karo
+        // Removes all refresh tokens associated with the user.
         refreshTokenRepository.deleteByUser(user);
 
-        // Step 3: User cache evict karo — nahi to deleted user 60 min tak
-        // cached credentials se authenticate hota rahega
+        // Invalidates cached user data to prevent stale authentication.
         userCacheService.evictUserCache(userId.toString());
 
-        // Step 4: User delete karo (JPA cascade baaki DB records hatayega)
+        // Deletes the user and associated database records.
         userRepository.delete(user);
     }
 
+    // ADMIN: Assigns the administrator role to a user.
     @Override
     @Transactional
     public void assignAdminRole(UUID userId) {
@@ -143,11 +143,13 @@ public class AdminServiceImpl implements AdminService {
         if (!user.getRoles().contains(adminRole)) {
             user.getRoles().add(adminRole);
             userRepository.save(user);
-            // Role cache evict — nahi to promote/demote 60 min tak effect na dikhe
+
+            // Refreshes cached user data after the role change.
             userCacheService.evictUserCache(userId.toString());
         }
     }
 
+    // ADMIN: Removes the administrator role from a user.
     @Override
     @Transactional
     public void removeAdminRole(UUID userId) {
@@ -165,21 +167,22 @@ public class AdminServiceImpl implements AdminService {
 
         user.getRoles().remove(adminRole);
         userRepository.save(user);
-        // Role cache evict — demoted admin turant privileges lose kare
+
+        // Refreshes cached user data after the role change.
         userCacheService.evictUserCache(userId.toString());
     }
 
+    // ADMIN: Retrieves videos with their associated comment counts.
     @Override
     public List<VideoDto> getAllVideos() {
 
-        // Bounded — unbounded findAll() poori video table memory me load karta tha
         List<VideoDto> videos = videoRepository.findAll(PageRequest.of(0, MAX_ADMIN_LIST_SIZE))
                 .getContent()
                 .stream()
                 .map(this::mapToVideoDto)
                 .toList();
 
-        // Ek hi query me saare videos ke comment counts lo — [videoId, count] pairs
+        // Fetches comment counts for all videos in a single query.
         Map<String, Long> commentCountMap = new HashMap<>();
         commentRepository.countGroupedByVideoId().forEach(row -> {
             commentCountMap.put((String) row[0], (Long) row[1]);
@@ -189,16 +192,17 @@ public class AdminServiceImpl implements AdminService {
         return videos;
     }
 
+    // ADMIN: Retrieves video counts grouped by category.
     @Override
     public List<CategoryStatsDto> getCategoryStats() {
 
-        // Har category slug ka video count — [category, count] pairs
+        // Fetches video counts grouped by category slug.
         Map<String, Long> countBySlug = new HashMap<>();
         videoRepository.countGroupedByCategory().forEach(row -> {
             countBySlug.put((String) row[0], (Long) row[1]);
         });
 
-        // Category names ke liye — categories table se lookup
+        // Fetches category names for the corresponding slugs.
         Map<String, String> nameBySlug = categoryRepository.findAll()
                 .stream()
                 .collect(Collectors.toMap(Category::getSlug, Category::getName, (a, b) -> a));
@@ -213,11 +217,13 @@ public class AdminServiceImpl implements AdminService {
                 .toList();
     }
 
+    // ADMIN: Deletes a video using the video service.
     @Override
     public void deleteVideo(String videoId) {
         videoService.delete(videoId);
     }
 
+    // Converts a video entity into an admin response DTO.
     private VideoDto mapToVideoDto(Video video) {
 
         return VideoDto.builder()

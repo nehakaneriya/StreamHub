@@ -9,17 +9,31 @@ import java.util.List;
 import java.util.UUID;
 
 public interface AdminService {
+
+    // ADMIN: Retrieves dashboard statistics.
     AdminDashboardDto getDashboardStats();
+
+    // ADMIN: Retrieves all registered users.
     List<UserDto> getAllUsers();
+
+    // ADMIN: Retrieves user details by ID.
     UserDto getUserById(UUID userId);
+
+    // ADMIN: Deletes a user account.
     void deleteUser(UUID userId);
+
+    // ADMIN: Deletes a video from the platform.
     void deleteVideo(String videoId);
+
+    // ADMIN: Retrieves all platform videos.
     List<VideoDto> getAllVideos();
+
+    // ADMIN: Assigns admin role to a user.
     void assignAdminRole(UUID userId);
 
-    // Admin role hatao — user wapas normal USER ban jayega
+    // ADMIN: Removes admin role and restores USER role.
     void removeAdminRole(UUID userId);
 
-    // Admin: har category me kitne videos hain
+    // ADMIN: Retrieves video statistics for each category.
     List<CategoryStatsDto> getCategoryStats();
 }

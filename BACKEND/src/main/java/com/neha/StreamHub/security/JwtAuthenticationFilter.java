@@ -1,6 +1,5 @@
 package com.neha.StreamHub.security;
 
-
 import com.neha.StreamHub.cache.JwtBlacklistService;
 import com.neha.StreamHub.cache.UserCacheService;
 import com.neha.StreamHub.entities.User;
@@ -28,7 +27,6 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
-
 @Component
 @RequiredArgsConstructor
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
@@ -37,22 +35,22 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final UserRepository userRepository;
     private final JwtBlacklistService jwtBlacklistService;
     private final UserCacheService userCacheService;
-    private final Logger logger= LoggerFactory.getLogger(JwtAuthenticationFilter.class);
+    private final Logger logger = LoggerFactory.getLogger(JwtAuthenticationFilter.class);
 
+    // Validates the access token and sets the user's authentication context.
     @Override
-    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
+                                    FilterChain filterChain) throws ServletException, IOException {
 
-        String header=request.getHeader("Authorization");
+        String header = request.getHeader("Authorization");
 
-        if(header!=null && header.startsWith("Bearer ")){
+        if (header != null && header.startsWith("Bearer ")) {
 
             String token = header.substring(7);
 
-            try{
-
-                // 1. Check Redis Blacklist (Logout status check)
+            try {
+                // Rejects tokens that have been revoked or logged out.
                 if (jwtBlacklistService.isTokenBlacklisted(token)) {
-                    // Raw token log mat karo — sirf fingerprint
                     logger.warn("[JWT-AUTH][BLACKLISTED-TOKEN] Blacklisted Token Attempted: tokenFp={}",
                             UserKeyGenerator.tokenFingerprint(token));
                     request.setAttribute("error", "Token is revoked or user logged out");
@@ -60,7 +58,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     return;
                 }
 
-                // Parse once, check type from same result — avoid double parse
+                // Parses the token once and validates its type.
                 Jws<Claims> parse = jwtService.parse(token);
                 Claims payload = parse.getPayload();
 
@@ -73,7 +71,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 String userId = payload.getSubject();
                 UUID userUuid = UserHelper.parseUUID(userId);
 
-                // 3. Fetch User with Redis Caching Layer (DB Query bachti hai)
+                // Retrieves the user from Redis or the database.
                 User user = userCacheService.getCachedUser(userId);
 
                 if (user == null) {
@@ -86,60 +84,67 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     }
 
                     user = userOpt.get();
-                    userCacheService.cacheUser(userId, user); // Cache in Redis
+                    userCacheService.cacheUser(userId, user);
                     logger.info("[JWT-AUTH] User loaded from DB & cached. userId={}", userId);
                 } else {
                     logger.info("[JWT-AUTH] User loaded from Redis cache. userId={}", userId);
                 }
 
+                // Rejects disabled user accounts.
                 if (!user.isEnable()) {
                     request.setAttribute("error", "User account is disabled");
                     filterChain.doFilter(request, response);
                     return;
                 }
 
-                // User valid hai — authentication set karo
+                // Creates the user's authorities and authentication object.
                 List<GrantedAuthority> authorities = user.getRoles() == null ? List.of() :
                         user.getRoles().stream()
                                 .map(role -> new SimpleGrantedAuthority(role.getName()))
                                 .collect(Collectors.toList());
+
                 UsernamePasswordAuthenticationToken authentication =
                         new UsernamePasswordAuthenticationToken(user.getEmail(), null, authorities);
                 authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-                if (SecurityContextHolder.getContext().getAuthentication() == null)
+
+                if (SecurityContextHolder.getContext().getAuthentication() == null) {
                     SecurityContextHolder.getContext().setAuthentication(authentication);
+                }
+
             } catch (ExpiredJwtException e) {
                 logger.error("[JWT-AUTH][ERR-JWT-AUTH-001] JWT Token Expired: {}", e.getMessage());
                 request.setAttribute("error", "Token Expired");
-            } catch (MalformedJwtException e){
+            } catch (MalformedJwtException e) {
                 logger.error("[JWT-AUTH][ERR-JWT-AUTH-002] Invalid JWT Token: {}", e.getMessage());
                 request.setAttribute("error", "Invalid Token Format");
 
-            } catch (Exception e){
+            } catch (Exception e) {
                 logger.error("[JWT-AUTH][ERR-JWT-AUTH-003] Authentication Error: {}", e.getMessage(), e);
                 request.setAttribute("error", "Authentication Failed");
-
-
             }
         }
-        filterChain.doFilter(request,response);
+
+        filterChain.doFilter(request, response);
     }
 
+    // Applies the JWT filter only to authentication API paths.
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) throws ServletException {
-        // Context path hatao — warna servlet context configure karne par path match nahi hota
+
+        // Removes the context path before matching the request URI.
         String uri = request.getRequestURI();
         String contextPath = request.getContextPath();
+
         if (contextPath != null && !contextPath.isEmpty() && uri.startsWith(contextPath)) {
             uri = uri.substring(contextPath.length());
         }
 
-        // /auth/me protected endpoint hai — isko filter karna hai
+        // Ensures the current-user endpoint is also protected by this filter.
         if (uri.equals("/api/v1/auth/me")) {
             return false;
         }
-        // Path SEGMENT match — pehle `startsWith("/api/v1/auth")` tha jo
-        // "/api/v1/authorization..." jaise future paths ko bhi match kar deta tha
-        return uri.equals("/api/v1/auth") || uri.startsWith("/api/v1/auth/");
+
+        // Matches complete authentication path segments only.
+        return !uri.equals("/api/v1/auth") && !uri.startsWith("/api/v1/auth/");
     }
 }

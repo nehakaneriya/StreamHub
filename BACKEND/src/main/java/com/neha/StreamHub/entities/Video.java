@@ -47,7 +47,6 @@ public class Video extends BaseEntity {
     @Column(nullable = false)
     private long viewCount = 0;
 
-
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)
     @JsonBackReference

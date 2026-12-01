@@ -62,9 +62,6 @@ public class UserCacheService {
                 return (User) obj;
             }
 
-            // Redis me plain JSON store hota hai (polymorphic typing nahi — security
-            // ke liye). Value wapas aati hai Map form me, isliye explicitly apne
-            // target type me convert karte hain.
             UserCacheDto dto;
             if (obj instanceof UserCacheDto already) {
                 dto = already;
@@ -76,9 +73,6 @@ public class UserCacheService {
                 return null;
             }
 
-            // Cache me UserCacheDto store hota hai — roles String me rehta hai.
-            // Direct convertValue(User.class) se roles Set<String> → Set<Role> conversion fail hota
-            // tha aur har request DB pe chali jati thi. Ab khud se sahi User banao.
             return User.builder()
                     .id(dto.getId())
                     .email(dto.getEmail())

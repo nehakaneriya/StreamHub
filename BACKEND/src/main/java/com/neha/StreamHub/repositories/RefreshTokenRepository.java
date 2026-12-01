@@ -15,26 +15,22 @@ import java.util.UUID;
 
 @Repository
 public interface RefreshTokenRepository extends JpaRepository<RefreshToken, UUID> {
+
+    // Finds a refresh token by its unique token ID.
     Optional<RefreshToken> findByJti(String jti);
+
+    // Retrieves all refresh tokens belonging to a user.
     List<RefreshToken> findByUser(User user);
+
+    // Deletes all refresh tokens belonging to a user.
     void deleteByUser(User user);
 
-    /**
-     * Pessimistic write lock ke saath token fetch karo.
-     *
-     * SECURITY: Pehle check-then-revoke bina lock ke hota tha — do concurrent
-     * refresh requests dono "not revoked" dekh ke pass ho jate the aur dono
-     * valid token chains ban jati thi. Ab sirf ek hi rotate ho sakta hai.
-     */
+    // Locks the token record to prevent concurrent updates during refresh.
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT rt FROM RefreshToken rt WHERE rt.jti = :jti")
     Optional<RefreshToken> findByJtiForUpdate(@Param("jti") String jti);
 
-    /**
-     * Token family invalidate karo — kisi bhi refresh token ke reuse hone par
-     * us user ke saare refresh tokens revoke kar deta hai (stolen token
-     * detection).
-     */
+    // Revokes all active refresh tokens belonging to a user.
     @org.springframework.data.jpa.repository.Modifying
     @Query("UPDATE RefreshToken rt SET rt.revoked = true WHERE rt.user.id = :userId AND rt.revoked = false")
     int revokeAllForUser(@Param("userId") UUID userId);

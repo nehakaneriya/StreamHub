@@ -18,12 +18,13 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class FeedbackServiceImpl implements FeedbackService {
 
-    // Admin listing ke liye max rows
+    // Maximum number of feedback records returned to admins.
     private static final int MAX_ADMIN_LIST_SIZE = 1000;
 
     private final FeedbackRepository feedbackRepository;
     private final UserRepository userRepository;
 
+    // Submits feedback after validating the message and user.
     @Override
     public FeedbackDto submitFeedback(String message, String userEmail) {
 
@@ -46,9 +47,9 @@ public class FeedbackServiceImpl implements FeedbackService {
         return mapToDto(saved);
     }
 
+    // ADMIN: Retrieves the latest feedback records with a result limit.
     @Override
     public List<FeedbackDto> getAllFeedbacks() {
-        // Bounded — unbounded findAll() memory exhaustion ka risk
         return feedbackRepository
                 .findAllByOrderByCreatedAtDesc(PageRequest.of(0, MAX_ADMIN_LIST_SIZE))
                 .getContent()
@@ -57,6 +58,7 @@ public class FeedbackServiceImpl implements FeedbackService {
                 .collect(Collectors.toList());
     }
 
+    // ADMIN: Deletes feedback by its ID.
     @Override
     public void deleteFeedback(String feedbackId) {
         Feedback feedback = feedbackRepository.findById(feedbackId)
@@ -64,6 +66,7 @@ public class FeedbackServiceImpl implements FeedbackService {
         feedbackRepository.delete(feedback);
     }
 
+    // Converts a feedback entity into a response DTO.
     private FeedbackDto mapToDto(Feedback feedback) {
         return FeedbackDto.builder()
                 .id(feedback.getId())

@@ -26,9 +26,6 @@ public class VideoSpecification {
             List<Predicate> predicates = new ArrayList<>();
 
             if (search != null && !search.isEmpty()) {
-               // SECURITY: search ko seedha LIKE pattern me daalne se "%" ya "_"
-               // wildcard ban jata tha — search "%" poori table match kar deta tha
-               // (full scan + catalogue dump). Ab wildcard characters escape karte hain.
                String like = "%" + escapeLikePattern(search.toLowerCase()) + "%";
                 predicates.add(cb.or(
                         cb.like(cb.lower(root.get("title")), like, '\\'),

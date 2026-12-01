@@ -15,7 +15,6 @@ public interface FeedbackRepository extends JpaRepository<Feedback, String> {
     // Method to find feedback by user ID, ordered by creation date in descending order
     List<Feedback> findByUserIdOrderByCreatedAtDesc(UUID userId);
 
-
     // Method to find all feedbacks ordered by creation date in descending order
     List<Feedback> findAllByOrderByCreatedAtDesc();
 

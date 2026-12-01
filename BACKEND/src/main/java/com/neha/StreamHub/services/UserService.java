@@ -8,7 +8,7 @@ public interface UserService {
     //create user
     UserDto createUser(UserDto userDto);
 
-    // Registration ke liye — user enable=false se banta hai, OTP verify ke baad enable hoga
+    // Registration
     UserDto createPendingUser(UserDto userDto);
 
     //get all users
@@ -25,8 +25,6 @@ public interface UserService {
 
     //delete user
     void deleteUser(String userId);
-
-
 }
 
 
