@@ -127,7 +127,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
-    // Applies the JWT filter only to authentication API paths.
+    // Skips the JWT filter only for public authentication endpoints.
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) throws ServletException {
 
@@ -144,7 +144,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             return false;
         }
 
-        // Matches complete authentication path segments only.
-        return !uri.equals("/api/v1/auth") && !uri.startsWith("/api/v1/auth/");
+        // Public auth endpoints don't need the JWT filter. Every other API path
+        // MUST pass through it, otherwise SecurityContext stays empty and all
+        // authenticated endpoints return 401.
+        return uri.equals("/api/v1/auth") || uri.startsWith("/api/v1/auth/");
     }
 }
